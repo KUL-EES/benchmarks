@@ -18,3 +18,6 @@ parameterset:
       - {name: nuwrf_module, _: ""}
       - {name: cclm_module_path, _: ""}
       - {name: cclm_module, _: ""}
+      # Directory with ICON grid files, e.g. icon_grid_0024_R02B06_G.nc for the aquaplanet
+      # case (see cases/icon/aquaplanet/README.md)
+      - {name: icon_grid_dir, _: ""}

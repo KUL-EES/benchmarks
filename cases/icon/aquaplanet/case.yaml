@@ -22,8 +22,8 @@ parameterset:
       - {name: icon_output_streams, _: "3"}
       # global model: no lateral boundary data, so no prefetch rank
       - {name: icon_latbc, _: "no"}
-      # Directory with the grid file on each platform
-      - {name: icon_data_dir, tag: sofia, _: "/path/to/shared/icon-grids"}
+      # Directory with the grid file: icon_grid_dir, set in local.yaml
+      - {name: icon_data_dir, _: "${icon_grid_dir}"}
 
 fileset:
   - name: casefiles

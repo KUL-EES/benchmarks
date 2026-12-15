@@ -34,6 +34,9 @@ parameterset:
       - {name: nuwrf_module, _: ""}
       - {name: cclm_module_path, _: ""}
       - {name: cclm_module, _: ""}
+      # Directory with ICON grid files (for cases that need only a public grid, e.g.
+      # aquaplanet): set in local.yaml
+      - {name: icon_grid_dir, _: ""}
 
 result_columns:
   - partition
