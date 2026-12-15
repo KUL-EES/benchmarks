@@ -155,12 +155,9 @@ izenith                     =                          3         ! zenith angle 
  itype_rh                    =                         1         ! RH w.r.t. water
 /
 
-! initicon_nml: specify read-in of initial state ------------------------------
-! Needed for probtest
-&initicon_nml
- pinit_seed                  =                               -1  ! seed for perturbation of initial model state. no perturbation by default
- pinit_amplitude             =                               0.  ! amplitude of perturbation
-/
+! initicon_nml: not set. ICON's test experiment sets pinit_seed = -1 for its numerical
+! tolerance test (probtest): any pinit_seed /= 0 perturbs the initial state, and that
+! path crashed here (SIGSEGV in add_random_noise_3d, ICON 2026.04). Default: no perturbation.
 
 
 ! output namelist: specify output of 1D fields  ------------------------------
