@@ -1,0 +1,214 @@
+parameterset:
+  - name: schedulerset
+    parameter:
+      - {name: submit_cmd, _: "sbatch --parsable"}
+      - {name: submit_script, _: "job.slurm"}
+
+      # Resources, set per benchmark and tag as ";"-separated entries
+      # "nodes,tasks,cpus_or_gpus,subjobs": tasks = MPI tasks per node of one subjob;
+      # the 3rd field is CPUs per task or GPUs per node (platform_resource_kind).
+      # (no entry for the requested tags: stop with a readable error)
+      - {name: slurm_resources, mode: python, _: "exec(\"raise ValueError('no slurm_resources entry for these tags in benchmark.yaml or case.yaml')\")"}
+      - {name: slurm_nodes, mode: python, type: int, _: "int('${slurm_resources}'.split(',')[0])"}
+      - {name: subjob_ntasks_per_node, mode: python, type: int, _: "int('${slurm_resources}'.split(',')[1])"}
+      - {name: job_nsubjobs, mode: python, type: int, _: "int('${slurm_resources}'.split(',')[3])"}
+      # Where the allocation is aligned (slurm_alloc_align, see below), the job's cores per
+      # node are rounded up to whole NUMA domains, so that no other job shares a NUMA
+      # domain (memory bandwidth) with the benchmark; the subjobs still use only their
+      # own cores (subjob_srun), the rest stays idle. Rounding unit: Slurm's cores per
+      # socket for the partition, which is the NUMA domain size where Slurm treats NUMA
+      # domains as sockets (sofia: numa_node_as_socket); check_alloc.py compares it with
+      # the node's lscpu. Empty: no rounding (alignment off, e.g. zen5_vis and zen4_h200).
+      # A benchmark can set it to "" to switch the rounding off.
+      # (printf "$(...)": without the trailing newline, which JUBE would keep in the value)
+      - {name: slurm_alloc_round_cores, mode: shell, _: "if [ '${slurm_alloc_align}' != none ] && [ -n '${partition}' ]; then printf %s \"$$(sinfo -h -p '${partition}' -o %Y | sort -u | paste -sd ' ')\"; fi"}
+      # cores per node used by the subjobs, and requested from Slurm (rounded up; must
+      # stay a multiple of the CPUs per task)
+      - {name: job_ncores_per_node, mode: python, type: int, _: "${subjob_ntasks_per_node} * ${job_nsubjobs} * int('${slurm_cpus_per_task}' or 1)"}
+      - {name: slurm_ntasks_per_node, mode: python, type: int, _: "(lambda used, r, c: used // c if not r else (-(-used // r) * r // c if r % c == 0 else exec(\"raise ValueError('NUMA domain size ' + str(r) + ' (slurm_alloc_round_cores) is not a multiple of slurm_cpus_per_task')\")))(${job_ncores_per_node}, int('${slurm_alloc_round_cores}' or 0), int('${slurm_cpus_per_task}' or 1))"}
+      - {name: slurm_cpus_per_task, mode: python, _: "'${slurm_resources}'.split(',')[2] if '${platform_resource_kind}' == 'cpus' else ''"}
+      - {name: slurm_gpus_per_node, mode: python, _: "'${slurm_resources}'.split(',')[2] if '${platform_resource_kind}' == 'gpus' else ''"}
+      # per subjob: MPI ranks (e.g. for a domain decomposition) and cores (ranks x CPUs per task)
+      - {name: subjob_ntasks, mode: python, type: int, _: "${slurm_nodes} * ${subjob_ntasks_per_node}"}
+      - {name: subjob_ncores, mode: python, type: int, _: "${subjob_ntasks} * int('${slurm_cpus_per_task}' or 1)"}
+      # whole job: cores over all nodes and subjobs
+      - {name: job_ncores, mode: python, type: int, _: "${subjob_ncores} * ${job_nsubjobs}"}
+      # whole job: cores reserved (and billed), including those idle after rounding up
+      - {name: job_ncores_alloc, mode: python, type: int, _: "${slurm_nodes} * ${slurm_ntasks_per_node} * int('${slurm_cpus_per_task}' or 1)"}
+      - {name: slurm_account, _: "${platform_account}"}
+      - {name: slurm_time, _: ""}
+      - {name: slurm_exclusive, _: ""}
+      - {name: slurm_mail_user, _: ""}
+      - {name: slurm_mail_type, _: ""}
+
+      - {name: slurm_jobname, _: "${benchmark}_${jube_benchmark_id}_${jube_wp_id}"}
+      - {name: slurm_outlogfile, _: "job.out"}
+      - {name: slurm_errlogfile, _: "job.err"}
+      - {name: slurm_time_config, mode: python, _: "'#SBATCH --time=$slurm_time' if '$slurm_time' else '#'"}
+      - {name: slurm_account_config, mode: python, _: "'#SBATCH --account=$slurm_account' if '$slurm_account' else '#'"}
+      - {name: slurm_clusters_config, mode: python, _: "'#SBATCH --clusters=$platform' if '$platform' else '#'"}
+      - {name: slurm_partition_config, mode: python, _: "'#SBATCH --partition=$partition' if '$partition' else '#'"}
+      - {name: slurm_nodes_config, mode: python, _: "'#SBATCH --nodes=$slurm_nodes' if '$slurm_nodes' else '#'"}
+      - {name: slurm_ntasks_per_node_config, mode: python, _: "'#SBATCH --ntasks-per-node=$slurm_ntasks_per_node' if '$slurm_ntasks_per_node' else '#'"}
+      - {name: slurm_gpus_per_node_config, mode: python, _: "'#SBATCH --gpus-per-node=$slurm_gpus_per_node' if '$slurm_gpus_per_node' else '#'"}
+      - {name: slurm_cpus_per_task_config, mode: python, _: "'#SBATCH --cpus-per-task=$slurm_cpus_per_task' if '$slurm_cpus_per_task' else '#'"}
+      - {name: slurm_exclusive_config, mode: python, _: "'#SBATCH --exclusive' if '$slurm_exclusive' else '#'"}
+      - {name: slurm_mail_user_config, mode: python, _: "'#SBATCH --mail-user=$slurm_mail_user' if '$slurm_mail_user' else '#'"}
+      - {name: slurm_mail_type_config, mode: python, _: "'#SBATCH --mail-type=$slurm_mail_type' if '$slurm_mail_type' else '#'"}
+      - {name: slurm_additional_config}
+
+      # CCD/NUMA alignment of the job allocation and of the subjobs (see check_alloc.py)
+      - {name: slurm_alloc_align, _: "${platform_alloc_align}"} # none|auto|ccd|numa
+      - {name: slurm_alloc_max_attempts, _: "20"}
+      - {name: slurm_alloc_retry_delay, _: "30"}
+      - {name: slurm_alloc_check_args, _: "--align=${slurm_alloc_align} --nsubjobs=${job_nsubjobs} --subjob-ntasks-per-node=${subjob_ntasks_per_node} --cpus-per-task=${slurm_cpus_per_task} --round-cores=${slurm_alloc_round_cores} --max-attempts=${slurm_alloc_max_attempts} --delay=${slurm_alloc_retry_delay} --script=${submit_script} --submit-cmd='${submit_cmd}' --id-file=${job_id_file} --failure-file=${job_failure_file}"}
+
+      - {name: OMP_NUM_THREADS, mode: python, type: int, export: true, _: "int('${slurm_cpus_per_task}' or 1)"}
+      # Intel MPI prints its version, fabric and a pinning table (one line per rank) at
+      # MPI_Init, into subjob_<n>.out: to check that it keeps Slurm's binding (compare with
+      # the cpu-bind=MASK lines in subjob_<n>.err). Startup only, no effect on run time.
+      # Other MPIs ignore it. Set to "" to switch it off.
+      - {name: I_MPI_DEBUG, export: true, _: "4"}
+      # Libraries (LD_PRELOAD syntax) preloaded into the benchmark's processes by
+      # subjob_srun (subjob.sh), not into the job script itself (srun, cp, ...); empty:
+      # none. Default: the platform's (platform_preload); a benchmark can override it
+      # in its own schedulerset, e.g. with "" to switch it off.
+      - {name: BENCH_PRELOAD, export: true, _: "${platform_preload}"}
+        # maybe:  `export OMP_PROC_BIND=close OMP_PLACES=cores`, only safe when in combination with `srun --cpu-bind=cores`
+      - {name: job_env, separator: ;, _: "$jube_wp_envstr"}
+      - {name: job_preprocess}
+      - {name: job_measurement}
+      - {name: job_starter, _: "srun"}
+      - {name: job_args_starter}
+      - {name: job_executable}
+      - {name: job_args_executable}
+      - {name: job_postprocess}
+      - {name: job_success_file, _: "job.success"}
+      - {name: job_failure_file, _: "job.failure"}
+      - {name: job_id_file, _: "job.id"}
+
+substituteset:
+  - name: schedulersub
+    iofile: {in: "${submit_script}.in", out: "${submit_script}"}
+    sub:
+      - {source: "#SLURM_JOBNAME#", dest: "${slurm_jobname}"}
+      - {source: "#SLURM_OUTLOGFILE#", dest: "${slurm_outlogfile}"}
+      - {source: "#SLURM_ERRLOGFILE#", dest: "${slurm_errlogfile}"}
+      - {source: "#SLURM_TIME_CONFIG#", dest: "${slurm_time_config}"}
+      - {source: "#SLURM_ACCOUNT_CONFIG#", dest: "${slurm_account_config}"}
+      - {source: "#SLURM_CLUSTERS_CONFIG#", dest: "${slurm_clusters_config}"}
+      - {source: "#SLURM_PARTITION_CONFIG#", dest: "${slurm_partition_config}"}
+      - {source: "#SLURM_NODES_CONFIG#", dest: "${slurm_nodes_config}"}
+      - {source: "#SLURM_NTASKS_PER_NODE_CONFIG#", dest: "${slurm_ntasks_per_node_config}"}
+      - {source: "#SLURM_GPUS_PER_NODE_CONFIG#", dest: "${slurm_gpus_per_node_config}"}
+      - {source: "#SLURM_CPUS_PER_TASK_CONFIG#", dest: "${slurm_cpus_per_task_config}"}
+      - {source: "#SLURM_EXCLUSIVE_CONFIG#", dest: "${slurm_exclusive_config}"}
+      - {source: "#SLURM_MAIL_USER_CONFIG#", dest: "${slurm_mail_user_config}"}
+      - {source: "#SLURM_MAIL_TYPE_CONFIG#", dest: "${slurm_mail_type_config}"}
+      - {source: "#SLURM_ADDITIONAL_CONFIG#", dest: "${slurm_additional_config}"}
+      - {source: "#ENV#", dest: "${job_env}"}
+      - {source: "#ALLOC_CHECK_ARGS#", dest: "${slurm_alloc_check_args}"}
+      - {source: "#PREPROCESS#", dest: "${job_preprocess}"}
+      - {source: "#MEASUREMENT#", dest: "${job_measurement}"}
+      - {source: "#STARTER#", dest: "${job_starter}"}
+      - {source: "#ARGS_STARTER#", dest: "${job_args_starter}"}
+      - {source: "#EXECUTABLE#", dest: "${job_executable}"}
+      - {source: "#ARGS_EXECUTABLE#", dest: "${job_args_executable}"}
+      - {source: "#POSTPROCESS#", dest: "${job_postprocess}"}
+      - {source: "#FLAG_SUCCESS#", dest: "touch ${job_success_file}"}
+      - {source: "#FLAG_FAILURE#", dest: "touch ${job_failure_file}"}
+
+fileset:
+  - name: schedulerfiles
+    link:
+      - "${submit_script}.in"
+      - check_alloc.py
+      - subjob.sh
+      - mem_peak.sh
+      - scratch_size.sh
+      - cpu_stats.sh
+
+job_dos:
+  - done_file: $job_success_file
+    error_file: $job_failure_file # failed, timed out, or gave up on the allocation
+    _: "$submit_cmd $submit_script | grep -oE '^[0-9]+' >> $job_id_file"
+  - |
+    jobid=$$(tail -n1 $job_id_file)
+    # job.success is written just before the job ends: wait (up to 60 s) until sacct
+    # reports a final state, so the values below are complete
+    for i in $$(seq 30); do
+        sacct -j $$jobid -X -n -o State | grep -qE 'RUNNING|COMPLETING|PENDING|SUSPENDED|REQUEUE' || break
+        sleep 2
+    done
+    echo "job_alloc_attempts=$$(grep -c . $job_id_file)"
+    echo "job_time_used=$$(sacct -j $$jobid --format=ElapsedRaw --noheader --parsable2 | head -n1 | tr -d '[:space:]')"
+    echo "job_max_mem_used=$$(sacct -j $$jobid --format=MaxRSS --noheader --parsable2 --units=M | sed 's/M$$//' | sort -n | tail -n1)"
+    bash mem_peak.sh summary job.mem $job_ncores_per_node
+    bash scratch_size.sh summary job.scratch
+    bash cpu_stats.sh $$jobid $job_ncores
+
+patternset:
+  - name: stats_pattern
+    pattern:
+      - {name: job_time_used, type: int, _: "^job_time_used=$jube_pat_int"}
+      - {name: job_max_mem_used, type: float, _: "^job_max_mem_used=$jube_pat_fp"}
+      # CPU accounting from sacct (cpu_stats.sh)
+      - {name: job_cpu_user, type: float, _: "^job_cpu_user=$jube_pat_fp"}
+      - {name: job_cpu_system, type: float, _: "^job_cpu_system=$jube_pat_fp"}
+      - {name: job_cpu_system_pct, type: float, _: "^job_cpu_system_pct=$jube_pat_fp"}
+      - {name: job_cpu_efficiency, type: float, _: "^job_cpu_efficiency=$jube_pat_fp"}
+      # job cgroup memory, worst node (mem_peak.sh)
+      - {name: job_mem_peak, type: float, _: "^job_mem_peak=$jube_pat_fp"}
+      - {name: job_mem_peak_pct, type: float, _: "^job_mem_peak_pct=$jube_pat_fp"}
+      - {name: job_mem_peak_per_core, type: float, _: "^job_mem_peak_per_core=$jube_pat_fp"}
+      - {name: job_mem_oom_kills, type: int, _: "^job_mem_oom_kills=$jube_pat_int"}
+      - {name: job_mem_refault_file, type: int, _: "^job_mem_refault_file=$jube_pat_int"}
+      - {name: job_alloc_attempts, type: int, _: "^job_alloc_attempts=$jube_pat_int"}
+      # output written to the scratch directory, per subjob (scratch_size.sh)
+      - {name: job_scratch_mib, type: float, _: "^job_scratch_mib=$jube_pat_fp"}
+      - {name: job_scratch_rst_mib, type: float, _: "^job_scratch_rst_mib=$jube_pat_fp"}
+      - {name: job_scratch_files, type: float, _: "^job_scratch_files=$jube_pat_fp"}
+
+result_columns:
+  # The viewer (viewer/app.js) relies on these titles: "Cores" and "Subjobs" (x axes,
+  # strong/weak detection), "Walltime (s)" (core-hours; time column if a run has no
+  # "Model run (s)"), and on the "<name> (s)" / "<name> (std)" pairs for error bars.
+  - {_: job_ncores, title: "Cores"}
+  # reserved cores: more than "Cores" where the allocation was rounded up to whole NUMA
+  # domains (slurm_alloc_round_cores)
+  - {_: job_ncores_alloc, title: "Allocated cores"}
+  - {_: job_nsubjobs, title: "Subjobs"}
+  - slurm_nodes
+  - slurm_ntasks_per_node
+  - slurm_gpus_per_node
+  - slurm_cpus_per_task
+  - slurm_exclusive
+  - slurm_alloc_align
+  - {_: job_alloc_attempts, title: "Alloc attempts"}
+  - {_: job_time_used_avg, title: "Walltime (s)", format: ".2f"}
+  - {_: job_time_used_std, title: "Walltime (std)", format: ".2f"}
+  # sacct MaxRSS is the peak of the largest single task (MPI rank), not a node total.
+  # On sofia (jobacct_gather/cgroup) it includes page cache, e.g. files the rank wrote.
+  - {_: job_max_mem_used_avg, title: "Max task mem (MiB)", format: ".2f"}
+  - {_: job_max_mem_used_std, title: "Max task mem (std)", format: ".2f"}
+  # CPU accounting from sacct (cpu_stats.sh); efficiency over the used cores only
+  - {_: job_cpu_efficiency_avg, title: "CPU efficiency (%)", format: ".1f"}
+  - {_: job_cpu_efficiency_std, title: "CPU efficiency (std)", format: ".1f"}
+  - {_: job_cpu_user_avg, title: "User CPU (s)", format: ".1f"}
+  - {_: job_cpu_system_avg, title: "System CPU (s)", format: ".1f"}
+  - {_: job_cpu_system_pct_avg, title: "System CPU (%)", format: ".2f"}
+  # job cgroup memory on the worst node; _max = worst iteration (mem_peak.sh).
+  # The peak includes page cache: output written to /tmp alone can take it to 100%.
+  # Jobs cannot swap, so OOM kills are the only sign of a real memory shortage.
+  - {_: job_mem_peak_pct_max, title: "Peak mem / limit (%)", format: ".1f"}
+  - {_: job_mem_peak_max, title: "Peak node mem (MiB)", format: ".1f"}
+  - {_: job_mem_peak_per_core_max, title: "Peak mem per core (MiB)", format: ".1f"}
+  - {_: job_mem_oom_kills_max, title: "OOM kills"}
+  # job cgroup event counters, summed over nodes; _max = worst iteration (mem_peak.sh)
+  - {_: job_mem_refault_file_max, title: "Refaults file (pages)"}
+  # Output and restart files the benchmark wrote to its scratch directory (deleted at
+  # the end of the job), per subjob, apparent size; _max = largest iteration. Per
+  # kind of file: job.scratch in the workpackage (scratch_size.sh).
+  - {_: job_scratch_mib_max, title: "Output per subjob (MiB)", format: ".1f"}
+  - {_: job_scratch_rst_mib_max, title: "Restart per subjob (MiB)", format: ".1f"}
+  - {_: job_scratch_files_max, title: "Output files per subjob", format: ".0f"}

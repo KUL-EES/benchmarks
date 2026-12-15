@@ -1,0 +1,7 @@
+# Your own test cases, outside this repository: none here. A case is a directory with a
+# case.yaml and a template/ directory, as in cases/. List yours here (tag -> directory,
+# absolute paths or relative to main.yaml), or keep your own local_cases.yaml in a
+# directory on JUBE's include path, where it is found first:
+#   export JUBE_INCLUDE_PATH=/path/to/my-cases     (or: jube run --include-path ...)
+include-path:
+  - path: []

@@ -1,0 +1,134 @@
+parameterset:
+  - name: schedulerset
+    init_with: scheduler.yaml
+    parameter:
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+strong, _: "1,4,1,1;1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1;1,384,1,1;2,384,1,1;4,384,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+weak, _: "1,16,1,1;1,16,1,3;1,16,1,12;1,16,1,24"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+strong, _: "1,4,1,1;1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1;2,192,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+weak, _: "1,8,1,1;1,8,1,3;1,8,1,12;1,8,1,24"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+strong, _: "1,4,1,1;1,8,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+weak, _: "1,4,1,1;1,4,1,2"}
+      # storage: one run of one NUMA domain, to measure the output and restart size
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+storage, _: "1,48,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+storage, _: "1,24,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+storage, _: "1,8,1,1"}
+      # long: one run of one NUMA domain over 24 simulated hours, to check that the cost per
+      # hour of the 1-hour runs holds for a long run (about 2.8 h on either partition)
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+long, _: "1,48,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+long, _: "1,24,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+long, _: "1,8,1,1"}
+      - {name: slurm_time, _: "00:30:00"}
+      - {name: slurm_time, tag: long, _: "04:00:00"}
+
+      - {name: job_preprocess, _: ""}
+      - {name: job_starter, _: "bash"}
+      - {name: job_executable, separator: ;, _: "cclm.run.sh"}
+      - {name: job_postprocess, _: ""}
+
+      # I/O helper ranks, the same switch in every benchmark: the default is this code's
+      # usual setting; the tags helpers and nohelpers force them on or off. Helpers take
+      # ranks from the job, so the job size stays the same.
+      - {name: io_helpers, _: "no"}
+      - {name: io_helpers, tag: helpers, _: "yes"}
+      - {name: io_helpers, tag: "nohelpers", _: "no"}
+      # helpers = asynchronous netCDF output ranks, one per I/O communicator (at most one
+      # per output stream, 8). Their number is the smallest that leaves the compute ranks a
+      # near-square decomposition (a prime number of compute ranks would give 1 x n).
+      - {name: io_helper_ranks, mode: python, type: int, _: "next((k for k in range(1, 9) if ${subjob_ntasks} - k >= 4 and (lambda m: (lambda x: m // x <= 2 * x)(max(d for d in range(1, int(m ** 0.5) + 1) if m % d == 0)))(${subjob_ntasks} - k)), 1) if '${io_helpers}' == 'yes' else 0"}
+      - {name: cclm_lasync_io, mode: python, _: "'.TRUE.' if ${io_helper_ranks} > 0 else '.FALSE.'"}
+      - {name: cclm_num_iope_percomm, mode: python, type: int, _: "1 if ${io_helper_ranks} > 0 else 0"}
+      - {name: cclm_compute_ranks, mode: python, type: int, _: "${subjob_ntasks} - ${io_helper_ranks}"}
+      # most square decomposition of the compute ranks (CCLM needs nprocx*nprocy = compute ranks)
+      - {name: cclm_nprocx, mode: python, type: int, _: "max(x for x in range(1, ${cclm_compute_ranks}+1) if ${cclm_compute_ranks} % x == 0 and x*x <= ${cclm_compute_ranks})"}
+      - {name: cclm_nprocy, mode: python, type: int, _: "${cclm_compute_ranks} // ${cclm_nprocx}"}
+      - {name: cclm_hstart, _: "0"}
+      - {name: cclm_hstop, _: "1"}
+      - {name: cclm_hstop, tag: storage, _: "2"}
+      # boundary data (hourly, from 2000-01-01 00:00) cover up to 2000-01-09 23:00
+      - {name: cclm_hstop, tag: long, _: "24"}
+      # restart files: hours start,stop,increment (as in INPUT_IO). The template's
+      # 0,8784,200 writes none in a 1-hour run; storage writes one at the end.
+      - {name: cclm_nhour_restart, separator: ;, _: "0,8784,200"}
+      - {name: cclm_nhour_restart, separator: ;, tag: storage, _: "${cclm_hstop},${cclm_hstop},1"}
+      # cclm_ydate_ini: start date, set by the case
+      # end date = start date + hstop hours (CCLM needs both to agree)
+      - {name: cclm_ydate_end, mode: python, _: "(__import__('datetime').datetime.strptime('${cclm_ydate_ini}', '%Y%m%d%H%M%S') + __import__('datetime').timedelta(hours=float('${cclm_hstop}'))).strftime('%Y%m%d%H%M%S')"}
+      # CCLM's module (cclm_module_path, cclm_module): platform.yaml, set in local.yaml.
+      # Its input (cclm_input_dir): set by the case.
+      - {name: cclm_input_dir, _: ""}
+      - {name: cclm_ydirini, _: "${cclm_input_dir}"}
+      - {name: cclm_ydirbd, _: "${cclm_input_dir}"}
+      - {name: benchmark_result_files, _: "runs/*/YUTIMING"}
+
+substituteset:
+  - name: benchmarksub
+    iofile:
+      - {in: "cclm.run.sh.in", out: "cclm.run.sh"}
+      - {in: "template/INPUT_ORG.in", out: "template/INPUT_ORG"}
+      - {in: "template/INPUT_IO.in", out: "template/INPUT_IO"}
+    sub:
+      - {source: "#CCLM_MODULE_PATH#", dest: "${cclm_module_path}"}
+      - {source: "#CCLM_MODULE#", dest: "${cclm_module}"}
+      - {source: "#JOB_NSUBJOBS#", dest: "${job_nsubjobs}"}
+      - {source: "#SUBJOB_NTASKS_PER_NODE#", dest: "${subjob_ntasks_per_node}"}
+      - {source: "#CCLM_NPROCX#", dest: "${cclm_nprocx}"}
+      - {source: "#CCLM_NPROCY#", dest: "${cclm_nprocy}"}
+      - {source: "#CCLM_LASYNC_IO#", dest: "${cclm_lasync_io}"}
+      - {source: "#CCLM_NUM_ASYNIO_COMM#", dest: "${io_helper_ranks}"}
+      - {source: "#CCLM_NUM_IOPE_PERCOMM#", dest: "${cclm_num_iope_percomm}"}
+      - {source: "#CCLM_HSTART#", dest: "${cclm_hstart}"}
+      - {source: "#CCLM_HSTOP#", dest: "${cclm_hstop}"}
+      - {source: "#CCLM_YDATE_INI#", dest: "${cclm_ydate_ini}"}
+      - {source: "#CCLM_YDATE_END#", dest: "${cclm_ydate_end}"}
+      - {source: "#CCLM_NHOUR_RESTART#", dest: "${cclm_nhour_restart}"}
+      - {source: "#CCLM_YDIRINI#", dest: "${cclm_ydirini}"}
+      - {source: "#CCLM_YDIRBD#", dest: "${cclm_ydirbd}"}
+
+fileset:
+  - name: benchmarkfiles
+    link:
+      - cclm.run.sh.in
+      # the case's namelists (template/) come from the case's fileset (casefiles)
+
+patternset:
+  - name: benchmark_pattern
+    pattern:
+      - {name: cclm_time_setup, type: float, _: "^Time for the setup of the model:\\s+$jube_pat_fp"}
+      - {name: cclm_time_model_run, type: float, _: "^Time for the total model run:\\s+$jube_pat_fp"}
+      - {name: cclm_time_dyn, type: float, _: "^Dyn\\. Computations\\s+$jube_pat_nfp\\s+$jube_pat_fp"}
+      - {name: cclm_time_phy, type: float, _: "^Phy\\. Computations\\s+$jube_pat_nfp\\s+$jube_pat_fp"}
+      # slowest MPI rank (YUTIMING "Max." column)
+      - {name: cclm_time_dyn_rankmax, type: float, _: "^Dyn\\. Computations\\s+$jube_pat_nfp\\s+$jube_pat_nfp\\s+$jube_pat_fp"}
+      - {name: cclm_time_phy_rankmax, type: float, _: "^Phy\\. Computations\\s+$jube_pat_nfp\\s+$jube_pat_nfp\\s+$jube_pat_fp"}
+      # Communication and I/O lines (mean over ranks), several matches per YUTIMING file.
+      # CCLM's barrier timers are off, so time spent waiting for slower ranks is part
+      # of the communication time.
+      - {name: cclm_time_comm_part, type: float, _: "^(?:Fast Waves Comm\\.|Communications\\s+Dyn|Global Comm\\s+Dyn|Communications\\s+Phy)\\s+$jube_pat_nfp\\s+$jube_pat_fp"}
+      - {name: cclm_time_io_part, type: float, _: "^(?:Input|Output)\\s+$jube_pat_nfp\\s+$jube_pat_fp"}
+      # Derived (computed after all YUTIMING files are combined; _cnt = number of files):
+      # load imbalance = slowest rank / mean rank of a compute phase (1 = balanced),
+      # communication and I/O time per subjob, and communication share of the model run.
+      - {name: cclm_imbalance_dyn, mode: python, type: float, _: "${cclm_time_dyn_rankmax_avg} / ${cclm_time_dyn_avg}"}
+      - {name: cclm_imbalance_phy, mode: python, type: float, _: "${cclm_time_phy_rankmax_avg} / ${cclm_time_phy_avg}"}
+      - {name: cclm_time_comm, mode: python, type: float, _: "${cclm_time_comm_part_sum} / ${cclm_time_model_run_cnt}"}
+      - {name: cclm_comm_pct, mode: python, type: float, _: "100 * ${cclm_time_comm_part_sum} / ${cclm_time_model_run_sum}"}
+      - {name: cclm_time_io, mode: python, type: float, _: "${cclm_time_io_part_sum} / ${cclm_time_model_run_cnt}"}
+      - {name: cclm_io_pct, mode: python, type: float, _: "100 * ${cclm_time_io_part_sum} / ${cclm_time_model_run_sum}"}
+
+result_columns:
+  - {_: cclm_time_model_run_avg, title: "Model run (s)", format: ".2f"}
+  - {_: cclm_time_model_run_std, title: "Model run (std)", format: ".2f"}
+  - {_: cclm_time_model_run_max, title: "Model run max (s)", format: ".2f"}
+  - {_: cclm_time_dyn_avg, title: "Dyn comp (s)", format: ".2f"}
+  - {_: cclm_time_dyn_std, title: "Dyn comp (std)", format: ".2f"}
+  - {_: cclm_time_phy_avg, title: "Phy comp (s)", format: ".2f"}
+  - {_: cclm_time_phy_std, title: "Phy comp (std)", format: ".2f"}
+  - {_: cclm_time_setup_avg, title: "Setup (s)", format: ".2f"}
+  - {_: cclm_time_setup_std, title: "Setup (std)", format: ".2f"}
+  - {_: cclm_imbalance_dyn, title: "Imbalance dyn (max/avg)", format: ".3f"}
+  - {_: cclm_imbalance_phy, title: "Imbalance phy (max/avg)", format: ".3f"}
+  - {_: cclm_time_comm, title: "Comm (s)", format: ".2f"}
+  - {_: cclm_comm_pct, title: "Comm (%)", format: ".2f"}
+  - {_: cclm_time_io, title: "I/O (s)", format: ".2f"}
+  - {_: cclm_io_pct, title: "I/O (%)", format: ".2f"}
+  - {_: io_helper_ranks, title: "I/O helper ranks"}

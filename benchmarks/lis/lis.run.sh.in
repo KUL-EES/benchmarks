@@ -1,0 +1,44 @@
+load_module() {
+    local name="$1"
+    if ! printf '%s' "$LOADEDMODULES" | tr ':' '\n' | grep -xF -- "$name" > /dev/null; then
+        module load "$name"
+    fi
+}
+
+[[ -n "#LIS_MODULE#" ]] || { echo "lis: no LIS module set for this platform (lis_module)" >&2; exit 1; }
+[[ -n "#LIS_PARAM_DIR#" ]] || { echo "lis: no LIS parameter directory set for this platform (lis_param_dir)" >&2; exit 1; }
+module use "#LIS_MODULE_PATH#" || exit 1
+load_module "#LIS_MODULE#" || exit 1
+
+export MPIRUN="srun"
+export RUNDIR="${SLURM_SUBMIT_DIR:?}"  # the workpackage's work directory
+export PYTHONUNBUFFERED=1
+# ESMF profiling of the LIS trace regions (LIS_init, LIS_run, sf_run, metf_get,
+# sf_output, ...): ESMF writes ESMF_Profile.summary (mean/min/max over the ranks)
+# into the subjob's directory at the end of the run. Only has an effect if LIS was
+# built with ESMF_TRACE=1 (-DESMF_TRACE); otherwise LIS has no regions to report.
+export ESMF_RUNTIME_PROFILE=ON
+export ESMF_RUNTIME_PROFILE_OUTPUT=SUMMARY
+
+source "$SLURM_SUBMIT_DIR/subjob.sh" || exit 1
+
+# Prepare subjob $1 in runs/$1 (the input files from template/, the land surface
+# parameters and forcing, and this subjob's output directory and log file in
+# lis.config) and cd into it. Called by run_subjobs.
+setup_subjob() {
+    local isubjob="$1"
+    cd "$RUNDIR" || return 1
+    mkdir -p "runs/$isubjob" || return 1
+    find "$RUNDIR/template" -mindepth 1 -maxdepth 1 -exec ln -sf -t "runs/$isubjob" {} + || return 1
+    cd "runs/$isubjob" || return 1
+    # lis.config reads ./LS_PARAMETERS/... (parameter tables, MERRA2 forcing)
+    ln -sfn "#LIS_PARAM_DIR#/LS_PARAMETERS" LS_PARAMETERS || return 1
+    [[ -e LS_PARAMETERS ]] || { echo "lis: #LIS_PARAM_DIR#/LS_PARAMETERS does not exist" >&2; return 1; }
+    cp --remove-destination "$RUNDIR/template/lis.config" lis.config || return 1
+    # Output and restart files are not needed afterwards: they go to the job's scratch
+    # directory, deleted at the end of the job. (All MPI processes send their output
+    # to proc 0, which writes it.) The logs (lislog.<rank>) stay in runs/<subjob>.
+    sed -i -e "s|#LIS_OUTPUT_DIR#|${BENCH_SCRATCH:?}/$isubjob|" -e "s|#LIS_LOG_FILE#|lislog|" lis.config
+}
+
+run_subjobs #JOB_NSUBJOBS# #SUBJOB_NTASKS_PER_NODE# setup_subjob -- LIS -f lis.config

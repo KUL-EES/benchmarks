@@ -1,0 +1,141 @@
+parameterset:
+  - name: schedulerset
+    init_with: scheduler.yaml
+    parameter:
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+strong, _: "1,4,1,1;1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1;1,384,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+weak, _: "1,48,1,1;1,48,1,2;1,48,1,4;1,48,1,8"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+strong, _: "1,4,1,1;1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+weak, _: "1,48,1,1;1,48,1,2;1,48,1,4"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+strong, _: "1,4,1,1;1,8,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+weak, _: "1,4,1,1;1,4,1,2"}
+      # storage: one run of one NUMA domain, to measure the output and restart size
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+storage, _: "1,48,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+storage, _: "1,24,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+storage, _: "1,8,1,1"}
+      - {name: slurm_time, _: "00:30:00"}
+      # Whole nodes: no other jobs on the node, as LIS's forcing reads from GPFS are sensitive
+      # to what else runs there (the node's file system client is shared, unlike its cores
+      # and memory bandwidth, which the rounding to whole NUMA domains already protects)
+      - {name: slurm_exclusive, _: "yes"}
+
+      - {name: job_preprocess, _: ""}
+      - {name: job_starter, _: "bash"}
+      - {name: job_executable, separator: ;, _: "lis.run.sh"}
+      - {name: job_postprocess, _: ""}
+
+      - {name: lis_output_data_format, _: "netcdf"} # distributed binary
+      # Simulated period: from lis_start (set by the case), lis_days days (whole days: output
+      # is daily, and the MERRA2 forcing in LS_PARAMETERS comes in daily files and must cover
+      # the period)
+      - {name: lis_days, _: "30"}
+      # Land surface model restart interval. The template's 1mo writes none in the 30 days
+      # from 1 August (the first would be at 1 September); storage writes one per day.
+      - {name: lis_restart_interval, _: "1mo"}
+      - {name: lis_restart_interval, tag: storage, _: "1da"}
+      - {name: lis_end, mode: python, _: "(__import__('datetime').datetime.strptime('${lis_start}', '%Y-%m-%d %H:%M') + __import__('datetime').timedelta(days=float('${lis_days}'))).strftime('%Y-%m-%d %H:%M')"}
+      - {name: lis_start_year, mode: python, _: "'${lis_start}'[0:4]"}
+      - {name: lis_start_month, mode: python, _: "'${lis_start}'[5:7]"}
+      - {name: lis_start_day, mode: python, _: "'${lis_start}'[8:10]"}
+      - {name: lis_start_hour, mode: python, _: "'${lis_start}'[11:13]"}
+      - {name: lis_start_minute, mode: python, _: "'${lis_start}'[14:16]"}
+      - {name: lis_end_year, mode: python, _: "'${lis_end}'[0:4]"}
+      - {name: lis_end_month, mode: python, _: "'${lis_end}'[5:7]"}
+      - {name: lis_end_day, mode: python, _: "'${lis_end}'[8:10]"}
+      - {name: lis_end_hour, mode: python, _: "'${lis_end}'[11:13]"}
+      - {name: lis_end_minute, mode: python, _: "'${lis_end}'[14:16]"}
+      # LIS's module (lis_module_path, lis_module): platform.yaml, set in local.yaml.
+      # Its parameters/forcing (LS_PARAMETERS, lis_param_dir): set by the case.
+      # I/O helper ranks, the same switch in every benchmark: the default is this code's
+      # usual setting; the tags helpers and nohelpers force them on or off. Helpers take
+      # ranks from the job, so the job size stays the same.
+      - {name: io_helpers, _: "yes"}
+      - {name: io_helpers, tag: helpers, _: "yes"}
+      - {name: io_helpers, tag: "nohelpers|noreader", _: "no"}
+      # the helper here is LIS's forcing reader process (one rank)
+      - {name: io_helper_ranks, mode: python, type: int, _: "1 if '${io_helpers}' == 'yes' else 0"}
+      - {name: lis_forcing_reader, mode: python, _: "'.true.' if '${io_helpers}' == 'yes' else '.false.'"}
+      # MERRA-2 forcing: the original files, or (tag rechunked) the same files with each
+      # day of a variable in one chunk (tools/lis/rechunk_merra2.py)
+      - {name: lis_merra2_dir, _: "./LS_PARAMETERS/MERRA2_land_forcing"}
+      - {name: lis_merra2_dir, tag: rechunked, _: "./LS_PARAMETERS/MERRA2_land_forcing_rechunked"}
+      # Cost map for the decomposition (LIS build 409+): one per partition in the
+      # template (see lis.config.in); a missing file only gives a warning
+      - {name: lis_costmap, _: "costmap_${partition}.nc"}
+      - {name: lis_param_dir, _: ""}
+      # Per subjob: LIS's own timers per region (mean and max over the ranks), which ESMF
+      # writes if LIS was built with ESMF_TRACE=1 (see lis.run.sh.in)
+      - {name: benchmark_result_files, _: "runs/*/ESMF_Profile.summary"}
+
+substituteset:
+  - name: benchmarksub
+    iofile:
+      - {in: "lis.run.sh.in", out: "lis.run.sh"}
+      - {in: "template/lis.config.in", out: "template/lis.config"}
+    sub:
+      - {source: "#LIS_MODULE_PATH#", dest: "${lis_module_path}"}
+      - {source: "#LIS_MODULE#", dest: "${lis_module}"}
+      - {source: "#LIS_PARAM_DIR#", dest: "${lis_param_dir}"}
+      - {source: "#JOB_NSUBJOBS#", dest: "${job_nsubjobs}"}
+      - {source: "#SUBJOB_NTASKS_PER_NODE#", dest: "${subjob_ntasks_per_node}"}
+      - {source: "#LIS_OUTPUT_DATA_FORMAT#", dest: "${lis_output_data_format}"}
+      - {source: "#LIS_START_YEAR#", dest: "${lis_start_year}"}
+      - {source: "#LIS_START_MONTH#", dest: "${lis_start_month}"}
+      - {source: "#LIS_START_DAY#", dest: "${lis_start_day}"}
+      - {source: "#LIS_START_HOUR#", dest: "${lis_start_hour}"}
+      - {source: "#LIS_START_MINUTE#", dest: "${lis_start_minute}"}
+      - {source: "#LIS_END_YEAR#", dest: "${lis_end_year}"}
+      - {source: "#LIS_END_MONTH#", dest: "${lis_end_month}"}
+      - {source: "#LIS_END_DAY#", dest: "${lis_end_day}"}
+      - {source: "#LIS_END_HOUR#", dest: "${lis_end_hour}"}
+      - {source: "#LIS_END_MINUTE#", dest: "${lis_end_minute}"}
+      - {source: "#LIS_RESTART_INTERVAL#", dest: "${lis_restart_interval}"}
+      - {source: "#LIS_FORCING_READER#", dest: "${lis_forcing_reader}"}
+      - {source: "#LIS_COSTMAP#", dest: "${lis_costmap}"}
+      - {source: "#LIS_MERRA2_DIR#", dest: "${lis_merra2_dir}"}
+
+fileset:
+  - name: benchmarkfiles
+    link:
+      - lis.run.sh.in
+      # the case's input files (template/) come from the case's fileset (casefiles)
+
+patternset:
+  - name: benchmark_pattern
+    pattern:
+      # ESMF_Profile.summary, one line per trace region:
+      #   Region  PETs  PEs  Count  Mean(s)  Min(s)  MinPET  Max(s)  MaxPET
+      # Mean = mean over the ranks; Max = slowest rank. Regions (nested by indentation):
+      # LIS_init (initialisation), LIS_run (time loop) with metf_get (reading and
+      # interpolating the forcing), sf_run (the land surface model) and sf_output.
+      - {name: lis_time_init, type: float, _: "^\\s+LIS_init\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_fp"}
+      - {name: lis_time_run, type: float, _: "^\\s+LIS_run\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_fp"}
+      - {name: lis_time_metf, type: float, _: "^\\s+metf_get\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_fp"}
+      - {name: lis_time_lsm, type: float, _: "^\\s+sf_run\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_fp"}
+      - {name: lis_time_output, type: float, _: "^\\s+sf_output\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_fp"}
+      # slowest rank ("Max" column)
+      - {name: lis_time_metf_rankmax, type: float, _: "^\\s+metf_get\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nfp\\s+$jube_pat_nfp\\s+$jube_pat_nint\\s+$jube_pat_fp"}
+      - {name: lis_time_lsm_rankmax, type: float, _: "^\\s+sf_run\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nint\\s+$jube_pat_nfp\\s+$jube_pat_nfp\\s+$jube_pat_nint\\s+$jube_pat_fp"}
+      # Derived (after all subjobs' files are combined): load imbalance = slowest rank /
+      # mean rank (1 = balanced), and the forcing's share of the time loop
+      - {name: lis_imbalance_lsm, mode: python, type: float, _: "${lis_time_lsm_rankmax_avg} / ${lis_time_lsm_avg}"}
+      - {name: lis_imbalance_metf, mode: python, type: float, _: "${lis_time_metf_rankmax_avg} / ${lis_time_metf_avg}"}
+      - {name: lis_metf_pct, mode: python, type: float, _: "100 * ${lis_time_metf_sum} / ${lis_time_run_sum}"}
+
+result_columns:
+  # "Model run (s)" is the viewer's time axis: for LIS the time loop (LIS_run, mean over
+  # the ranks), without initialisation, as CCLM's "total model run" is without setup.
+  - {_: lis_time_run_avg, title: "Model run (s)", format: ".2f"}
+  - {_: lis_time_run_std, title: "Model run (std)", format: ".2f"}
+  - {_: lis_time_run_max, title: "Model run max (s)", format: ".2f"}
+  - {_: lis_time_init_avg, title: "Init (s)", format: ".2f"}
+  - {_: lis_time_init_std, title: "Init (std)", format: ".2f"}
+  - {_: lis_time_metf_avg, title: "Forcing (s)", format: ".2f"}
+  - {_: lis_time_metf_std, title: "Forcing (std)", format: ".2f"}
+  - {_: lis_metf_pct, title: "Forcing (%)", format: ".1f"}
+  - {_: lis_time_lsm_avg, title: "LSM (s)", format: ".2f"}
+  - {_: lis_time_lsm_std, title: "LSM (std)", format: ".2f"}
+  - {_: lis_time_output_avg, title: "Output (s)", format: ".2f"}
+  - {_: lis_imbalance_lsm, title: "Imbalance LSM (max/avg)", format: ".3f"}
+  - {_: lis_imbalance_metf, title: "Imbalance forcing (max/avg)", format: ".3f"}
+  - lis_output_data_format
+  - {_: io_helper_ranks, title: "I/O helper ranks"}

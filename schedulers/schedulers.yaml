@@ -1,0 +1,8 @@
+parameterset:
+  - name: schedulersset
+    parameter:
+      - {name: scheduler, tag: "sofia", _: "slurm"}
+
+include-path:
+  - path:
+      - {tag: "sofia", _: "schedulers/slurm"}

@@ -1,0 +1,75 @@
+name: benchmark
+outpath: "runs"
+comment: "Run benchmark"
+
+tags:
+  - check_tags: "sofia+(zen5_dense|zen5_himem|zen4_h200|zen5_vis)" # cluster/partition tags
+  - check_tags: "lis|nu-wrf|cclm|icon" # benchmark tags
+  # plus a case tag (e.g. icon aquaplanet): the cases are listed in cases.yaml (in this
+  # repository) and local_cases.yaml (your own cases)
+  - check_tags: "strong|weak|storage|long|nproma" # parallel scaling; one run per case to measure the output size; long: one long run (CCLM: 24 h, ICON: 48 h); nproma: ICON's loop length
+  # optional: helpers / nohelpers (I/O helper ranks on / off, in every benchmark; default:
+  #   on for LIS and ICON, off for CCLM and NU-WRF); noreader = nohelpers (LIS, older runs)
+  # optional: rechunked (LIS: MERRA-2 files with each day of a variable in one chunk)
+
+include-path:
+  - "platforms"
+  - "schedulers"
+  - "benchmarks"
+  - !include platforms/platforms.yaml:["include-path"]:_[0]
+  - !include schedulers/schedulers.yaml:["include-path"]:_[0]
+  - !include benchmarks/benchmarks.yaml:["include-path"]:_[0]
+  - !include cases.yaml:["include-path"]:_[0]
+  - !include local_cases.yaml:["include-path"]:_[0]
+
+step:
+  - name: submit_job
+    iterations: 2   # run every job configuration this many times; the result statistics (avg, std, ...) then cover all iterations
+    use: 
+      - from: "platforms.yaml"
+        _: [platformsset]
+      - from: "schedulers.yaml"
+        _: [schedulersset]
+      - from: "benchmarks.yaml"
+        _: [benchmarksset]
+      - from: "local.yaml"      # your settings (account, modules); extends platform.yaml
+        _: [platformset]
+      - from: "scheduler.yaml"
+        _: [schedulerfiles, schedulersub]
+      - from: "case.yaml"
+        _: [schedulerset, casefiles]
+      - from: "benchmark.yaml"
+        _: [benchmarkfiles, benchmarksub]
+    do_log_file: "do_log"
+    do: 
+      - !include scheduler.yaml:["job_dos"]
+
+patternset:
+  - name: stats_pattern
+    init_with: scheduler.yaml
+  - name: benchmark_pattern
+    init_with: benchmark.yaml
+
+analyser:
+  - name: stats_analyse
+    use: stats_pattern
+    analyse:
+      step: submit_job
+      file:
+        - stdout
+        - {use: benchmark_pattern, _: "${benchmark_result_files}"}
+
+result:
+  - use: stats_analyse
+    table:
+      name: stats_result
+      style: pretty
+      sort: jube_wp_id
+      column:
+        - jube_wp_id
+        - benchmark
+        - !include benchmark.yaml:["result_columns"]
+        - scheduler
+        - !include scheduler.yaml:["result_columns"]
+        - platform
+        - !include platform.yaml:["result_columns"]

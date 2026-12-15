@@ -1,0 +1,39 @@
+parameterset:
+  - name: platformset
+    parameter:
+      - {name: partition, tag: "zen5_dense", _: "zen5_dense"}
+      - {name: partition, tag: "zen5_himem", _: "zen5_himem"}
+      - {name: partition, tag: "zen4_h200", _: "zen4_h200"}
+      - {name: partition, tag: "zen5_vis", _: "zen5_vis"}
+
+      # Defaults for the scheduler parameters (see scheduler.yaml); a benchmark can
+      # override slurm_account, slurm_alloc_align, ... in its own schedulerset.
+      # Slurm account: your own, set per partition in local.yaml (zen5_vis: none needed)
+      - {name: platform_account, _: ""}
+      # CCD/NUMA alignment check (check_alloc.py) on the partitions that are shared
+      # at core level
+      - {name: platform_alloc_align, _: "none"}
+      - {name: platform_alloc_align, tag: "zen5_dense|zen5_himem", _: "auto"}
+      # Meaning of the 3rd field of slurm_resources: CPUs per task, or GPUs per node
+      - {name: platform_resource_kind, _: "cpus"}
+      - {name: platform_resource_kind, tag: "zen4_h200", _: "gpus"}
+      # Libraries preloaded into the benchmark processes (LD_PRELOAD, see BENCH_PRELOAD in
+      # scheduler.yaml); empty: none. Until 2026-12-07 a netCDF built without the DAOS
+      # check was preloaded here: the central netCDF/4.9.3 started a shell ("getfattr")
+      # on every file open, on every rank. The central modules (iimpi and gompi 2025a)
+      # have been rebuilt with the upstream fix (netcdf-c issue 3165).
+      - {name: platform_preload, _: ""}
+
+      # Modules of the models: ICON is installed centrally; LIS, NU-WRF and CCLM are not,
+      # so their module directory (*_module_path, added to MODULEPATH) and module name are
+      # set in local.yaml, for your own builds
+      - {name: icon_module, _: "ICON/2026.04-foss-2025a"}
+      - {name: lis_module_path, _: ""}
+      - {name: lis_module, _: ""}
+      - {name: nuwrf_module_path, _: ""}
+      - {name: nuwrf_module, _: ""}
+      - {name: cclm_module_path, _: ""}
+      - {name: cclm_module, _: ""}
+
+result_columns:
+  - partition

@@ -1,0 +1,57 @@
+load_module() {
+    local name="$1"
+    if ! printf '%s' "$LOADEDMODULES" | tr ':' '\n' | grep -xF -- "$name" > /dev/null; then
+        module load "$name"
+    fi
+}
+
+[[ -n "#ICON_MODULE#" ]] || { echo "icon: no ICON module set for this platform (icon_module)" >&2; exit 1; }
+[[ -n "#ICON_DATA_DIR#" ]] || { echo "icon: no input data directory set for this platform (icon_data_dir)" >&2; exit 1; }
+load_module "#ICON_MODULE#" || exit 1
+ICON_ROOT="${EBROOTICON:?the ICON module does not set EBROOTICON}"
+
+export MPIRUN="srun"
+export RUNDIR="${SLURM_SUBMIT_DIR:?}"  # the workpackage's work directory
+export SLURM_MPI_TYPE=pmix PMIX_MCA_psec=native
+
+source "$SLURM_SUBMIT_DIR/subjob.sh" || exit 1
+
+# Input files that ICON reads from its run directory come from the case:
+# template/case.sh fills ICON_INPUT_FILES with "<name in the run directory> <file>"
+# entries; it can use $DATA (the case's input data directory, icon_data_dir) and $ICON_ROOT.
+DATA="#ICON_DATA_DIR#"
+ICON_INPUT_FILES=()
+source "$RUNDIR/template/case.sh" || exit 1
+
+# Prepare subjob $1 and cd into its run directory. Called by run_subjobs.
+# ICON writes its output, restart files and meteogram relative to or into its run
+# directory, so the run directory is in the job's scratch directory (deleted at the end
+# of the job; its size per kind of file is recorded in job.scratch, e.g. for the storage
+# tag). runs/<subjob> keeps a copy of the subjob's namelists; the timer report is in
+# subjob_<n>.err.
+setup_subjob() {
+    local isubjob="$1" entry name file stream
+    local rundir="${BENCH_SCRATCH:?}/$isubjob"
+    mkdir -p "$RUNDIR/runs/$isubjob" "$rundir" || return 1
+    cd "$rundir" || return 1
+    cp "$RUNDIR/template/icon_master.namelist" icon_master.namelist || return 1
+    cp "$RUNDIR/template/NAMELIST_icon" NAMELIST_icon || return 1
+    for entry in "${ICON_INPUT_FILES[@]}"; do
+        read -r name file <<< "$entry"
+        [[ -e "$file" ]] || { echo "icon: $file does not exist" >&2; return 1; }
+        ln -sfn "$file" "$name" || return 1
+    done
+    # one directory per output stream ('#ICON_OUT_DIR#/outNN/icon' in NAMELIST_icon)
+    for stream in $(grep -o "#ICON_OUT_DIR#/out[0-9]*" NAMELIST_icon | cut -d/ -f2 | sort -u); do
+        mkdir -p "$stream" || return 1
+    done
+    sed -i -e "s|#ICON_OUT_DIR#|$rundir|" NAMELIST_icon || return 1
+    # icon_output=no: remove all output_nml groups (no model output; the I/O ranks stay idle)
+    if [[ "#ICON_OUTPUT#" == no ]]; then
+        awk '/^&output_nml/{skip=1} !skip{print} skip && /^\/$/{skip=0}' NAMELIST_icon > NAMELIST_icon.tmp \
+            && mv NAMELIST_icon.tmp NAMELIST_icon || return 1
+    fi
+    cp icon_master.namelist NAMELIST_icon "$RUNDIR/runs/$isubjob/" || return 1
+}
+
+run_subjobs #JOB_NSUBJOBS# #SUBJOB_NTASKS_PER_NODE# setup_subjob -- "$ICON_ROOT/bin/icon"

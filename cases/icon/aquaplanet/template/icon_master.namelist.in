@@ -1,0 +1,22 @@
+&master_nml
+  lrestart               = .FALSE.
+  lrestart_write_last    = #ICON_RESTART_WRITE_LAST#
+/
+&time_nml
+  ini_datetime_string    = "#ICON_START#"
+  dt_restart             = #ICON_DT_RESTART#
+  is_relative_time       = .TRUE.
+/
+&master_model_nml
+  model_type              = 1
+  model_name              = "ATMO"
+  model_namelist_filename = "NAMELIST_icon"
+  model_min_rank          = 1
+  model_max_rank          = 65536
+  model_inc_rank          = 1
+/
+&master_time_control_nml
+  calendar             = "proleptic gregorian"
+  experimentStartDate  = "#ICON_START#"
+  experimentStopDate   = "#ICON_END#"
+/

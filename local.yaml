@@ -1,0 +1,20 @@
+# Your own settings: your Slurm account per partition and, if you run LIS, NU-WRF or CCLM,
+# the module of your own build. The platformset here extends platform.yaml's (by tag,
+# e.g. partition). Fill in this file, or keep your own local.yaml in a directory of your
+# choice and put that directory on JUBE's include path, where it is found first:
+#   export JUBE_INCLUDE_PATH=/path/to/my-settings     (or: jube run --include-path ...)
+parameterset:
+  - name: platformset
+    init_with: platform.yaml
+    parameter:
+      # Slurm accounts (VSC credit accounts, one per partition); zen5_vis needs none
+      - {name: platform_account, tag: "zen5_dense", _: ""}
+      - {name: platform_account, tag: "zen5_himem", _: ""}
+      - {name: platform_account, tag: "zen4_h200", _: ""}
+      # Your own builds: the directory added to MODULEPATH, and the module name
+      - {name: lis_module_path, _: ""}
+      - {name: lis_module, _: ""}
+      - {name: nuwrf_module_path, _: ""}
+      - {name: nuwrf_module, _: ""}
+      - {name: cclm_module_path, _: ""}
+      - {name: cclm_module, _: ""}

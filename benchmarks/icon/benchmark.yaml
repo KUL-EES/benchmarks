@@ -1,0 +1,140 @@
+parameterset:
+  - name: schedulerset
+    init_with: scheduler.yaml
+    parameter:
+      # Job sizes (slurm_resources), the time stepping cost (icon_rank_seconds_per_hour),
+      # the start date (icon_start), the input data (icon_data_dir), the number of output
+      # streams (icon_output_streams) and whether the case reads lateral boundary data
+      # (icon_latbc) come from the case: its case.yaml extends this parameterset.
+      # Time limit from the job size: 1.5 times the case's rank-seconds per simulated hour,
+      # assumed to scale perfectly, plus 10 min for start-up and output
+      - {name: slurm_time, mode: python, _: "'%02d:%02d:00' % divmod(-(-(int(1.5 * ${icon_rank_seconds_per_hour} * int('${icon_hours}') / (${subjob_ntasks} - ${io_helper_ranks})) + 600) // 60), 60)"}
+
+      - {name: job_preprocess, _: ""}
+      - {name: job_starter, _: "bash"}
+      - {name: job_executable, separator: ;, _: "icon.run.sh"}
+      - {name: job_postprocess, _: ""}
+
+      # Simulated hours from the case's start (icon_start, set by the case)
+      - {name: icon_hours, _: "3"}
+      - {name: icon_hours, tag: long, _: "48"}
+      # storage: 27 h, so that the difference to the 3-hour runs on the same job size is
+      # exactly one simulated day of output (24 hourly, 8 three-hourly and 1 daily write);
+      # the output at t=0 and the constant fields are in both
+      - {name: icon_hours, tag: storage, _: "27"}
+      - {name: icon_end, mode: python, _: "(__import__('datetime').datetime.strptime('${icon_start}', '%Y-%m-%dT%H:%M:%S') + __import__('datetime').timedelta(hours=int('${icon_hours}'))).strftime('%Y-%m-%dT%H:%M:%SZ')"}
+      # Restart files: only with the storage tag, one set at the end of the run
+      - {name: icon_restart_write_last, _: ".FALSE."}
+      - {name: icon_restart_write_last, tag: storage, _: ".TRUE."}
+      - {name: icon_dt_restart, _: "8640000.0"}
+      - {name: icon_dt_restart, tag: storage, mode: python, _: "str(int('${icon_hours}') * 3600) + '.0'"}
+      # Model output as in the case's namelist; "no" removes all output_nml groups, for a
+      # comparison of the computation alone
+      - {name: icon_output, _: "yes"}
+      # Length of ICON's inner loops; the nproma tag compares 8, 16, 32, 48
+      - {name: icon_nproma, _: "8"}
+      - {name: icon_nproma, tag: nproma, _: "8,16,32,48"}
+      # Output ranks: one per node, at most one per output stream (icon_output_streams, from
+      # the case: ICON gives each output_nml group to one output rank). Restart: one.
+      # Prefetch (reading lateral boundary data): one if the case has them (icon_latbc).
+      # I/O helper ranks, the same switch in every benchmark: the default is this code's
+      # usual setting; the tags helpers and nohelpers force them on or off. Helpers take
+      # ranks from the job, so the job size stays the same.
+      - {name: io_helpers, _: "yes"}
+      - {name: io_helpers, tag: helpers, _: "yes"}
+      - {name: io_helpers, tag: "nohelpers", _: "no"}
+      # without helpers: output, restart and boundary reading by the compute ranks
+      - {name: icon_num_io_procs, mode: python, type: int, _: "min(${slurm_nodes}, ${icon_output_streams}) if '${io_helpers}' == 'yes' else 0"}
+      - {name: icon_num_restart_procs, mode: python, type: int, _: "1 if '${io_helpers}' == 'yes' else 0"}
+      - {name: icon_num_prefetch_proc, mode: python, type: int, _: "1 if '${io_helpers}' == 'yes' and '${icon_latbc}' == 'yes' else 0"}
+      - {name: icon_restart_write_mode, mode: python, _: "'dedicated procs multifile' if '${io_helpers}' == 'yes' else 'joint procs multifile'"}
+      - {name: io_helper_ranks, mode: python, type: int, _: "${icon_num_io_procs} + ${icon_num_restart_procs} + ${icon_num_prefetch_proc}"}
+      # ICON's module (icon_module): platform.yaml. The case's input data (icon_data_dir):
+      # set by the case.
+      - {name: icon_data_dir, _: ""}
+      # Per subjob: srun's stderr. ICON writes its whole log, including the timer report,
+      # to stderr (stdout only gets occasional UCX warnings). There are no log files per
+      # rank: rank 0 writes the log, the other ranks only warnings and errors, labelled "PE: N".
+      - {name: benchmark_result_files, _: "subjob_*.err"}
+
+substituteset:
+  - name: benchmarksub
+    iofile:
+      - {in: "icon.run.sh.in", out: "icon.run.sh"}
+      - {in: "template/NAMELIST_icon.in", out: "template/NAMELIST_icon"}
+      - {in: "template/icon_master.namelist.in", out: "template/icon_master.namelist"}
+    sub:
+      - {source: "#ICON_MODULE#", dest: "${icon_module}"}
+      - {source: "#ICON_DATA_DIR#", dest: "${icon_data_dir}"}
+      - {source: "#ICON_OUTPUT#", dest: "${icon_output}"}
+      - {source: "#ICON_START#", dest: "${icon_start}Z"}
+      - {source: "#ICON_END#", dest: "${icon_end}"}
+      - {source: "#ICON_NPROMA#", dest: "${icon_nproma}"}
+      - {source: "#ICON_NUM_IO_PROCS#", dest: "${icon_num_io_procs}"}
+      - {source: "#ICON_NUM_RESTART_PROCS#", dest: "${icon_num_restart_procs}"}
+      - {source: "#ICON_NUM_PREFETCH_PROC#", dest: "${icon_num_prefetch_proc}"}
+      - {source: "#ICON_RESTART_WRITE_MODE#", dest: "${icon_restart_write_mode}"}
+      - {source: "#ICON_RESTART_WRITE_LAST#", dest: "${icon_restart_write_last}"}
+      - {source: "#ICON_DT_RESTART#", dest: "${icon_dt_restart}"}
+      - {source: "#JOB_NSUBJOBS#", dest: "${job_nsubjobs}"}
+      - {source: "#SUBJOB_NTASKS_PER_NODE#", dest: "${subjob_ntasks_per_node}"}
+
+fileset:
+  - name: benchmarkfiles
+    link:
+      - icon.run.sh.in
+      # the case's namelists and case.sh (template/) come from the case's fileset (casefiles)
+
+patternset:
+  - name: benchmark_pattern
+    pattern:
+      # ICON's timer report of the compute ranks (timers_level 10), at the end of the
+      # run. Columns: name, calls, t_min [rank], t_avg, t_max [rank], total min (s) [rank],
+      # total max (s) [rank], total avg (s). "_avg" patterns take the mean over the ranks,
+      # "_rankmax" the slowest rank. A run that did not finish has no report.
+      - {name: icon_time_total, type: float, _: "^\\s*total\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      - {name: icon_time_integrate, type: float, _: "^\\s*L\\s+integrate_nh\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      - {name: icon_time_integrate_rankmax, type: float, _: "^\\s*L\\s+integrate_nh\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      - {name: icon_time_nh_solve, type: float, _: "^\\s*L\\s+nh_solve\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      - {name: icon_time_transport, type: float, _: "^\\s*L\\s+transport\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      - {name: icon_time_physics, type: float, _: "^\\s*physics\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      - {name: icon_time_radiation, type: float, _: "^\\s*L\\s+nwp_radiation\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      # exch_data.wait: waiting in the halo exchanges (transfer and slower neighbours)
+      - {name: icon_time_exch_wait, type: float, _: "^\\s*L\\s+exch_data\\.wait\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      - {name: icon_time_exch_wait_rankmax, type: float, _: "^\\s*L\\s+exch_data\\.wait\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      # Compute ranks waiting to hand their output to the output ranks: wrt_output in the
+      # compute ranks' report, the first one after its "total" line (the output ranks'
+      # own report has the same timer name, but fewer columns, so it doesn't match)
+      - {name: icon_time_output_wait, type: float, _: "^\\s*total\\s+\\d+\\s+\\S+\\s+\\[[^\\n]*\\n(?:[^\\n]*\\n)*?\\s*wrt_output\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      # ICON's initialisation (model_init; outside the "total" timer, which starts after it).
+      # The output ranks have a model_init line of their own (about 0 s, or without the
+      # [rank] columns), so the largest match is the compute ranks' one.
+      - {name: icon_time_model_init, type: float, _: "^\\s*model_init\\s+\\d+\\s+\\S+\\s+\\[\\d+\\]\\s+\\S+\\s+\\S+\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_nfp\\s+\\[\\d+\\]\\s+$jube_pat_fp"}
+      # Number of compute ranks (calls of "total") and last time step
+      - {name: icon_compute_ranks, type: int, _: "^\\s*total\\s+$jube_pat_int\\s+\\S+\\s+\\[\\d+\\]"}
+      - {name: icon_steps, type: int, _: "^\\s*Time step:\\s+$jube_pat_int,"}
+      # Derived (after all subjobs' files are combined)
+      - {name: icon_imbalance, mode: python, type: float, _: "${icon_time_integrate_rankmax_avg} / ${icon_time_integrate_avg}"}
+      - {name: icon_exch_wait_pct, mode: python, type: float, _: "100 * ${icon_time_exch_wait_avg} / ${icon_time_integrate_avg}"}
+
+result_columns:
+  # "Model run (s)" is the viewer's time axis: the time stepping (integrate_nh, mean over
+  # the compute ranks and subjobs), without ICON's initialisation, as for the other models.
+  - {_: icon_time_integrate_avg, title: "Model run (s)", format: ".2f"}
+  - {_: icon_time_integrate_std, title: "Model run (std)", format: ".2f"}
+  - {_: icon_time_integrate_rankmax_avg, title: "Model run slowest rank (s)", format: ".2f"}
+  - {_: icon_imbalance, title: "Imbalance (max/avg)", format: ".3f"}
+  - {_: icon_time_nh_solve_avg, title: "Dynamics nh_solve (s)", format: ".2f"}
+  - {_: icon_time_transport_avg, title: "Transport (s)", format: ".2f"}
+  - {_: icon_time_physics_avg, title: "Physics (s)", format: ".2f"}
+  - {_: icon_time_radiation_avg, title: "Radiation (s)", format: ".2f"}
+  - {_: icon_time_exch_wait_avg, title: "Halo exchange wait (s)", format: ".2f"}
+  - {_: icon_time_exch_wait_rankmax_avg, title: "Halo exchange wait slowest rank (s)", format: ".2f"}
+  - {_: icon_exch_wait_pct, title: "Halo exchange wait (%)", format: ".1f"}
+  - {_: icon_time_output_wait_avg, title: "Output wait (s)", format: ".2f"}
+  - {_: icon_time_model_init_max, title: "Setup model_init (s)", format: ".2f"}
+  - {_: icon_compute_ranks_max, title: "Compute ranks"}
+  - {_: icon_num_io_procs, title: "Output ranks"}
+  - {_: icon_steps_max, title: "Steps"}
+  - {_: icon_time_total_cnt, title: "Subjobs completed"}
+  - {_: io_helper_ranks, title: "I/O helper ranks"}

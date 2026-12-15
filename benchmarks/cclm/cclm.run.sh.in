@@ -1,0 +1,36 @@
+load_module() {
+    local name="$1"
+    if ! printf '%s' "$LOADEDMODULES" | tr ':' '\n' | grep -xF -- "$name" > /dev/null; then
+        module load "$name"
+    fi
+}
+
+[[ -n "#CCLM_MODULE#" ]] || { echo "cclm: no CCLM module set for this platform (cclm_module)" >&2; exit 1; }
+module use "#CCLM_MODULE_PATH#" || exit 1
+load_module "#CCLM_MODULE#" || exit 1
+
+export MPIRUN="srun"
+export RUNDIR="${SLURM_SUBMIT_DIR:?}"  # the workpackage's work directory
+
+source "$SLURM_SUBMIT_DIR/subjob.sh" || exit 1
+
+# Prepare subjob $1 in runs/$1 (the namelists from template/, with this subjob's
+# output directories in INPUT_IO) and cd into it. Called by run_subjobs.
+setup_subjob() {
+    local isubjob="$1"
+    cd "$RUNDIR" || return 1
+    mkdir -p "runs/$isubjob" || return 1
+    find "$RUNDIR/template" -mindepth 1 -maxdepth 1 -exec ln -sf -t "runs/$isubjob" {} + || return 1
+    cd "runs/$isubjob" || return 1
+    cp --remove-destination "$RUNDIR/template/INPUT_IO" INPUT_IO || return 1
+    # output and restart files go to the job's scratch directory, deleted at the end of the job
+    # one directory per output stream that INPUT_IO defines ('#CCLM_OUT_YDIR#/outNN')
+    local outdir="${BENCH_SCRATCH:?}/$isubjob" stream
+    mkdir -p "$outdir/restart_files" || return 1
+    for stream in $(grep -o "#CCLM_OUT_YDIR#/[A-Za-z0-9_]*" INPUT_IO | cut -d/ -f2 | sort -u); do
+        mkdir -p "$outdir/out/$stream" || return 1
+    done
+    sed -i -e "s|#CCLM_OUT_YDIR#|$outdir/out|" -e "s|#CCLM_YDIR_RESTART#|$outdir/restart_files|" INPUT_IO
+}
+
+run_subjobs #JOB_NSUBJOBS# #SUBJOB_NTASKS_PER_NODE# setup_subjob -- cclm

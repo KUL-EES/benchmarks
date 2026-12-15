@@ -1,0 +1,14 @@
+parameterset:
+  - name: benchmarksset
+    parameter:
+      - {name: benchmark, tag: "lis", _: "lis"}
+      - {name: benchmark, tag: "nu-wrf", _: "nu-wrf"}
+      - {name: benchmark, tag: "cclm", _: "cclm"}
+      - {name: benchmark, tag: "icon", _: "icon"}
+
+include-path:
+  - path:
+      - {tag: "lis",    _: "benchmarks/lis"}
+      - {tag: "nu-wrf",    _: "benchmarks/nu-wrf"}
+      - {tag: "cclm",    _: "benchmarks/cclm"}
+      - {tag: "icon",    _: "benchmarks/icon"}

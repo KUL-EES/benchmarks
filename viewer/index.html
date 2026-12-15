@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JUBE Scaling Viewer</title>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"
+        integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
+        crossorigin="anonymous"></script>
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f5f6f8; --text: #1d2330; --muted: #677085;
+    --border: #d9dde5; --accent: #2f6fdf; --ref: #fff4cc; --error: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181e; --panel: #1d2129; --text: #e3e6ec; --muted: #9aa3b5;
+      --border: #333a47; --accent: #6b9cff; --ref: #3d3520; --error: #ff6b6b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #app { display: grid; grid-template-columns: 300px 1fr; height: 100vh; }
+  aside { background: var(--panel); border-right: 1px solid var(--border);
+          display: flex; flex-direction: column; min-height: 0; }
+  aside header { padding: 12px; border-bottom: 1px solid var(--border); }
+  aside h1 { font-size: 16px; margin: 0 0 8px; }
+  #filter { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+            background: var(--bg); color: var(--text); }
+  #runs { overflow-y: auto; flex: 1; }
+  .run { display: grid; grid-template-columns: 20px 1fr; gap: 4px 6px; padding: 8px 12px;
+         border-bottom: 1px solid var(--border); cursor: pointer; }
+  .run:hover { background: var(--bg); }
+  .run .title { font-weight: 600; }
+  .run .meta { grid-column: 2; color: var(--muted); font-size: 12px; }
+  .tag { display: inline-block; padding: 0 6px; margin-right: 3px; border-radius: 4px;
+         background: var(--bg); border: 1px solid var(--border); font-size: 12px; font-weight: 400; }
+  .err { color: var(--error); }
+  main { overflow-y: auto; padding: 16px 20px; min-width: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+  select, button { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
+                   background: var(--bg); color: var(--text); font: inherit; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .hint { color: var(--muted); }
+  .series { margin: 18px 0; }
+  .series h2 { font-size: 15px; margin: 0 0 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  th { background: var(--panel); position: sticky; top: 0; font-weight: 600; }
+  th:first-child, td:first-child { text-align: center; }
+  tr.ref td { background: var(--ref); }
+  td.derived, th.derived { font-weight: 600; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+  .chart { height: 340px; border: 1px solid var(--border); border-radius: 6px; }
+  h3 { font-size: 14px; margin: 22px 0 8px; }
+  @media (max-width: 800px) {
+    #app { grid-template-columns: 1fr; height: auto; }
+    aside { max-height: 40vh; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <header>
+      <h1>JUBE runs</h1>
+      <input id="filter" type="search" placeholder="Filter: id, tag, date …">
+    </header>
+    <div id="runs"></div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <label>Time column <select id="timecol"></select></label>
+      <label><input type="checkbox" id="allcols"> all JUBE columns</label>
+      <label title="One series per benchmark and partition over all selected runs, e.g. core counts added in a later run"><input type="checkbox" id="merge"> merge selected runs</label>
+      <button id="refresh" title="Reload the run list and re-analyse the selected runs">Refresh</button>
+      <button id="csv">Download CSV</button>
+      <span id="status" class="hint"></span>
+    </div>
+    <div id="tables"><p class="hint">Select one or more runs on the left.</p></div>
+    <div id="charts"></div>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+parameterset:
+  - name: schedulerset
+    init_with: scheduler.yaml
+    parameter:
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+strong, _: "1,16,1,1;1,48,1,1;1,96,1,1;1,192,1,1;1,384,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+weak, _: "1,96,1,1;1,96,1,2;1,96,1,4;1,192,1,1;1,192,1,2"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+strong, _: "1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1;2,192,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+weak, _: "1,48,1,1;1,48,1,2;1,48,1,4;1,96,1,1;1,96,1,2"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+strong, _: "1,8,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+weak, _: "1,4,1,1;1,4,1,2"}
+      # storage: one run, to measure the output and restart size (96 cores: fast, and
+      # enough memory on both partitions)
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+storage, _: "1,96,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+storage, _: "1,96,1,1"}
+      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+storage, _: "1,8,1,1"}
+      - {name: slurm_time, _: "04:00:00"}
+      - {name: slurm_time, tag: zen5_vis, _: "00:05:00"}
+      - {name: slurm_exclusive, tag: weak, _: "yes"}
+
+      - {name: job_preprocess, _: ""}
+      - {name: job_starter, _: "bash"}
+      - {name: job_executable, separator: ;, _: "nuwrf.run.sh"}
+      - {name: job_postprocess, _: ""}
+
+      # nuwrf_start: set by the case
+      # 6 h: every recurring event of a production run except the daily restart (hourly
+      # WRF and LIS output, radiation every 9 min (3 in the nest), boundary and SST data
+      # every 6 h); the vis functional test stays short
+      - {name: nuwrf_minutes, _: "360"}
+      - {name: nuwrf_minutes, tag: zen5_vis, _: "2"}
+      # Restart files of WRF (minutes) and of LIS inside it (one interval per domain). The
+      # templates' daily restarts are not reached in 6 h; storage writes one set at the end.
+      # I/O helper ranks, the same switch in every benchmark: the default is this code's
+      # usual setting; the tags helpers and nohelpers force them on or off. Helpers take
+      # ranks from the job, so the job size stays the same.
+      - {name: io_helpers, _: "no"}
+      - {name: io_helpers, tag: helpers, _: "yes"}
+      - {name: io_helpers, tag: "nohelpers", _: "no"}
+      # helpers = WRF's output (quilt) ranks, in one group; their number is the smallest
+      # that leaves the compute ranks a near-square decomposition (WRF needs patches of at
+      # least 10 cells, which a prime number of compute ranks would not give)
+      - {name: io_helper_ranks, mode: python, type: int, _: "next((k for k in range(1, 9) if ${subjob_ntasks} - k >= 4 and (lambda m: (lambda x: m // x <= 2 * x)(max(d for d in range(1, int(m ** 0.5) + 1) if m % d == 0)))(${subjob_ntasks} - k)), 1) if '${io_helpers}' == 'yes' else 0"}
+      - {name: nuwrf_restart_minutes, _: "1440"}
+      - {name: nuwrf_restart_minutes, tag: storage, _: "${nuwrf_minutes}"}
+      - {name: nuwrf_lis_restart_interval, _: "1da 1da"}
+      - {name: nuwrf_lis_restart_interval, tag: storage, _: "${nuwrf_minutes}mn ${nuwrf_minutes}mn"}
+      - {name: nuwrf_end, mode: python, _: "(__import__('datetime').datetime.strptime('${nuwrf_start}', '%Y-%m-%d %H:%M') + __import__('datetime').timedelta(minutes=int('${nuwrf_minutes}'))).strftime('%Y-%m-%d %H:%M')"}
+      - {name: nuwrf_run_days, mode: python, _: "str(int('${nuwrf_minutes}') // 1440)"}
+      - {name: nuwrf_run_hours, mode: python, _: "str(int('${nuwrf_minutes}') % 1440 // 60)"}
+      - {name: nuwrf_run_minutes, mode: python, _: "str(int('${nuwrf_minutes}') % 60)"}
+      - {name: nuwrf_start_year, mode: python, _: "'${nuwrf_start}'[0:4]"}
+      - {name: nuwrf_start_month, mode: python, _: "'${nuwrf_start}'[5:7]"}
+      - {name: nuwrf_start_day, mode: python, _: "'${nuwrf_start}'[8:10]"}
+      - {name: nuwrf_start_hour, mode: python, _: "'${nuwrf_start}'[11:13]"}
+      - {name: nuwrf_start_minute, mode: python, _: "'${nuwrf_start}'[14:16]"}
+      - {name: nuwrf_end_year, mode: python, _: "'${nuwrf_end}'[0:4]"}
+      - {name: nuwrf_end_month, mode: python, _: "'${nuwrf_end}'[5:7]"}
+      - {name: nuwrf_end_day, mode: python, _: "'${nuwrf_end}'[8:10]"}
+      - {name: nuwrf_end_hour, mode: python, _: "'${nuwrf_end}'[11:13]"}
+      - {name: nuwrf_end_minute, mode: python, _: "'${nuwrf_end}'[14:16]"}
+      # NU-WRF's module (nuwrf_module_path, nuwrf_module): platform.yaml, set in local.yaml.
+      # The LIS parameters/forcing (LS_PARAMETERS, nuwrf_param_dir): set by the case.
+      - {name: nuwrf_param_dir, _: ""}
+      # Per subjob: WRF's log of MPI rank 0, which ends with the run summary of the BENCH
+      # timers (frame/module_bench.F in the NU-WRF build)
+      - {name: benchmark_result_files, _: "runs/*/rsl.error.0000"}
+
+substituteset:
+  - name: benchmarksub
+    iofile:
+      - {in: "nuwrf.run.sh.in", out: "nuwrf.run.sh"}
+      - {in: "template/namelist.input.in", out: "template/namelist.input"}
+      - {in: "template/lis.config.in", out: "template/lis.config"}
+    sub:
+      - {source: "#NUWRF_MODULE_PATH#", dest: "${nuwrf_module_path}"}
+      - {source: "#NUWRF_MODULE#", dest: "${nuwrf_module}"}
+      - {source: "#NUWRF_PARAM_DIR#", dest: "${nuwrf_param_dir}"}
+      - {source: "#JOB_NSUBJOBS#", dest: "${job_nsubjobs}"}
+      - {source: "#NUWRF_NIO_TASKS#", dest: "${io_helper_ranks}"}
+      - {source: "#SUBJOB_NTASKS_PER_NODE#", dest: "${subjob_ntasks_per_node}"}
+      - {source: "#NUWRF_RUN_DAYS#", dest: "${nuwrf_run_days}"}
+      - {source: "#NUWRF_RUN_HOURS#", dest: "${nuwrf_run_hours}"}
+      - {source: "#NUWRF_RUN_MINUTES#", dest: "${nuwrf_run_minutes}"}
+      - {source: "#NUWRF_START_YEAR#", dest: "${nuwrf_start_year}"}
+      - {source: "#NUWRF_START_MONTH#", dest: "${nuwrf_start_month}"}
+      - {source: "#NUWRF_START_DAY#", dest: "${nuwrf_start_day}"}
+      - {source: "#NUWRF_START_HOUR#", dest: "${nuwrf_start_hour}"}
+      - {source: "#NUWRF_START_MINUTE#", dest: "${nuwrf_start_minute}"}
+      - {source: "#NUWRF_END_YEAR#", dest: "${nuwrf_end_year}"}
+      - {source: "#NUWRF_END_MONTH#", dest: "${nuwrf_end_month}"}
+      - {source: "#NUWRF_END_DAY#", dest: "${nuwrf_end_day}"}
+      - {source: "#NUWRF_END_HOUR#", dest: "${nuwrf_end_hour}"}
+      - {source: "#NUWRF_END_MINUTE#", dest: "${nuwrf_end_minute}"}
+      - {source: "#NUWRF_RESTART_MINUTES#", dest: "${nuwrf_restart_minutes}"}
+      - {source: "#NUWRF_LIS_RESTART_INTERVAL#", dest: "${nuwrf_lis_restart_interval}"}
+
+fileset:
+  - name: benchmarkfiles
+    link:
+      - nuwrf.run.sh.in
+      # the case's input files (template/) come from the case's fileset (casefiles)
+
+patternset:
+  - name: benchmark_pattern
+    pattern:
+      # From rsl.error.0000, one per subjob. The "BENCH" lines are written at the end of
+      # the run (bench_report in wrf_finalize), so a run that did not finish has none and
+      # does not enter the averages. Run totals (model run, output, boundary) are those of
+      # rank 0; the "BENCH timer" lines give mean, min, max over the ranks and max/mean.
+      - {name: nuwrf_completed, type: int, _: "^BENCH ranks\\s+$jube_pat_int"}
+      - {name: nuwrf_steps, type: int, _: "^BENCH steps\\s+$jube_pat_int"}
+      - {name: nuwrf_time_model_run, type: float, _: "^BENCH model run \\(s\\)\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_output, type: float, _: "^BENCH output \\(s\\)\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_boundary, type: float, _: "^BENCH boundary \\(s\\)\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_input, type: float, _: "^Timing for processing wrfinput file .* for domain +1:\\s+$jube_pat_fp"}
+      # Per timer: mean over the ranks, and max/mean (load imbalance)
+      - {name: nuwrf_time_solve, type: float, _: "^BENCH timer solve_tim\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_rad, type: float, _: "^BENCH timer rad_driver_tim\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_surf, type: float, _: "^BENCH timer surf_driver_tim\\s+$jube_pat_fp"}
+      - {name: nuwrf_imb_surf, type: float, _: "^BENCH timer surf_driver_tim(?:\\s+$jube_pat_nfp){3}\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_pbl, type: float, _: "^BENCH timer pbl_driver_tim\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_cu, type: float, _: "^BENCH timer cu_driver_tim\\s+$jube_pat_fp"}
+      - {name: nuwrf_imb_cu, type: float, _: "^BENCH timer cu_driver_tim(?:\\s+$jube_pat_nfp){3}\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_micro, type: float, _: "^BENCH timer micro_driver_tim\\s+$jube_pat_fp"}
+      - {name: nuwrf_imb_rad, type: float, _: "^BENCH timer rad_driver_tim(?:\\s+$jube_pat_nfp){3}\\s+$jube_pat_fp"}
+      # halo_exch: MPI part of the halo exchanges (transfer and waiting for slower
+      # neighbours); untimed: solve_tim minus all timers (code between the timers, e.g.
+      # halo packing and reductions). Mean and slowest rank.
+      - {name: nuwrf_time_halo, type: float, _: "^BENCH timer halo_exch\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_halo_rankmax, type: float, _: "^BENCH timer halo_exch(?:\\s+$jube_pat_nfp){2}\\s+$jube_pat_fp"}
+      - {name: nuwrf_time_untimed, type: float, _: "^BENCH timer untimed\\s+$jube_pat_fp"}
+      # Derived (after all subjobs' files are combined)
+      - {name: nuwrf_output_pct, mode: python, type: float, _: "100 * ${nuwrf_time_output_sum} / ${nuwrf_time_model_run_sum}"}
+      - {name: nuwrf_dyn_other, mode: python, type: float, _: "${nuwrf_time_solve_avg} - ${nuwrf_time_rad_avg} - ${nuwrf_time_surf_avg} - ${nuwrf_time_pbl_avg} - ${nuwrf_time_cu_avg} - ${nuwrf_time_micro_avg} - ${nuwrf_time_halo_avg} - ${nuwrf_time_untimed_avg}"}
+
+result_columns:
+  # "Model run (s)" is the viewer's time axis: the sum of WRF's time steps on rank 0 (mean
+  # over the subjobs), without WRF's initialisation before the first step, as for CCLM
+  # and LIS. Physics and halo columns are means over the ranks (and subjobs).
+  - {_: nuwrf_time_model_run_avg, title: "Model run (s)", format: ".2f"}
+  - {_: nuwrf_time_model_run_std, title: "Model run (std)", format: ".2f"}
+  - {_: nuwrf_time_model_run_max, title: "Model run max (s)", format: ".2f"}
+  - {_: nuwrf_time_rad_avg, title: "Radiation (s)", format: ".2f"}
+  - {_: nuwrf_imb_rad_max, title: "Radiation max/mean", format: ".2f"}
+  - {_: nuwrf_time_surf_avg, title: "Surface/LIS (s)", format: ".2f"}
+  - {_: nuwrf_imb_surf_max, title: "Surface/LIS max/mean", format: ".2f"}
+  - {_: nuwrf_time_pbl_avg, title: "PBL (s)", format: ".2f"}
+  - {_: nuwrf_time_cu_avg, title: "Cumulus (s)", format: ".2f"}
+  - {_: nuwrf_imb_cu_max, title: "Cumulus max/mean", format: ".2f"}
+  - {_: nuwrf_time_micro_avg, title: "Microphysics (s)", format: ".2f"}
+  - {_: nuwrf_dyn_other, title: "Dynamics+other (s)", format: ".2f"}
+  - {_: nuwrf_time_halo_avg, title: "Halo exchange (s)", format: ".2f"}
+  - {_: nuwrf_time_halo_rankmax_avg, title: "Halo exchange slowest rank (s)", format: ".2f"}
+  - {_: nuwrf_time_untimed_avg, title: "Untimed (s)", format: ".2f"}
+  - {_: nuwrf_time_output_avg, title: "Output (s)", format: ".2f"}
+  - {_: nuwrf_output_pct, title: "Output (%)", format: ".1f"}
+  - {_: nuwrf_time_boundary_avg, title: "Boundary (s)", format: ".2f"}
+  - {_: nuwrf_time_input_avg, title: "Input (s)", format: ".2f"}
+  - {_: nuwrf_steps_max, title: "Steps"}
+  - {_: nuwrf_completed_cnt, title: "Subjobs completed"}
+  - {_: io_helper_ranks, title: "I/O helper ranks"}

@@ -1,0 +1,77 @@
+load_module() {
+    local name="$1"
+    if ! printf '%s' "$LOADEDMODULES" | tr ':' '\n' | grep -xF -- "$name" > /dev/null; then
+        module load "$name"
+    fi
+}
+
+[[ -n "#NUWRF_MODULE#" ]] || { echo "nu-wrf: no NU-WRF module set for this platform (nuwrf_module)" >&2; exit 1; }
+[[ -n "#NUWRF_PARAM_DIR#" ]] || { echo "nu-wrf: no LIS parameter directory set for this platform (nuwrf_param_dir)" >&2; exit 1; }
+module use "#NUWRF_MODULE_PATH#" || exit 1
+load_module "#NUWRF_MODULE#" || exit 1
+# NU-WRF source and build tree of the module (WRF/run: lookup tables, WRF/main: wrf.exe)
+NUWRFDIR="$(readlink -f "${EBROOTNUMINWRF:?the NU-WRF module does not set EBROOTNUMINWRF}/src")"
+
+export MPIRUN="srun"
+export RUNDIR="${SLURM_SUBMIT_DIR:?}"  # the workpackage's work directory
+export PYTHONUNBUFFERED=1
+
+source "$SLURM_SUBMIT_DIR/subjob.sh" || exit 1
+
+# Lookup tables and data files that WRF reads from its run directory (from the NU-WRF
+# build: $NUWRFDIR/WRF/run/<name>, linked into each subjob's directory)
+WRF_RUN_FILES=(
+    BROADBAND_CLOUD_GODDARD.bin
+    aerosol.formatted aerosol_lat.formatted aerosol_lon.formatted aerosol_plev.formatted
+    bulkdens.asc_s_0_03_0_9 bulkradii.asc_s_0_03_0_9
+    CAM_ABS_DATA CAM_AEROPT_DATA
+    CAMtr_volume_mixing_ratio CAMtr_volume_mixing_ratio.A1B CAMtr_volume_mixing_ratio.A2
+    CAMtr_volume_mixing_ratio.RCP4.5 CAMtr_volume_mixing_ratio.RCP6 CAMtr_volume_mixing_ratio.RCP8.5
+    capacity.asc CCN_ACTIVATE.BIN
+    CLM_ALB_ICE_DFS_DATA CLM_ALB_ICE_DRC_DATA CLM_ASM_ICE_DFS_DATA CLM_ASM_ICE_DRC_DATA
+    CLM_DRDSDT0_DATA CLM_EXT_ICE_DFS_DATA CLM_EXT_ICE_DRC_DATA CLM_KAPPA_DATA CLM_TAU_DATA
+    co2_trans coeff_p.asc coeff_q.asc constants.asc
+    ETAMPNEW_DATA ETAMPNEW_DATA_DBL ETAMPNEW_DATA.expanded_rain ETAMPNEW_DATA.expanded_rain_DBL
+    GENPARM.TBL grib2map.tbl gribmap.txt
+    kernels.asc_s_0_03_0_9 kernels_z.asc LANDUSE.TBL masses.asc MPTABLE.TBL
+    ozone.formatted ozone_lat.formatted ozone_plev.formatted
+    RRTM_DATA RRTM_DATA_DBL RRTMG_LW_DATA RRTMG_LW_DATA_DBL RRTMG_SW_DATA RRTMG_SW_DATA_DBL
+    SOILPARM.TBL termvels.asc tr49t67 tr49t85 tr67t85
+    URBPARM.TBL URBPARM_UZE.TBL VEGPARM.TBL wind-turbine-1.tbl
+)
+
+# Prepare subjob $1 in runs/$1 (the case's input files from template/, WRF's lookup
+# tables, the land surface parameters and forcing for LIS, and this subjob's output
+# directories in lis.config and namelist.input) and cd into it. Called by run_subjobs.
+setup_subjob() {
+    local isubjob="$1" f
+    cd "$RUNDIR" || return 1
+    mkdir -p "runs/$isubjob" || return 1
+    find "$RUNDIR/template" -mindepth 1 -maxdepth 1 -exec ln -sf -t "runs/$isubjob" {} + || return 1
+    cd "runs/$isubjob" || return 1
+    for f in "${WRF_RUN_FILES[@]}"; do
+        [[ -e "$NUWRFDIR/WRF/run/$f" ]] || { echo "nu-wrf: $NUWRFDIR/WRF/run/$f does not exist" >&2; return 1; }
+        ln -sfn "$NUWRFDIR/WRF/run/$f" "$f" || return 1
+    done
+    [[ -e "$NUWRFDIR/WRF/GODDARDRAD_SSLUT" ]] || { echo "nu-wrf: $NUWRFDIR/WRF/GODDARDRAD_SSLUT does not exist" >&2; return 1; }
+    ln -sfn "$NUWRFDIR/WRF/GODDARDRAD_SSLUT" GODDARDRAD_SSLUT || return 1
+    # lis.config reads ./LS_PARAMETERS/... (parameter tables, MERRA2 forcing)
+    ln -sfn "#NUWRF_PARAM_DIR#/LS_PARAMETERS" LS_PARAMETERS || return 1
+    [[ -e LS_PARAMETERS ]] || { echo "nu-wrf: #NUWRF_PARAM_DIR#/LS_PARAMETERS does not exist" >&2; return 1; }
+    ln -sfn LS_PARAMETERS/MERRA2_land_forcing MET_FORCING || return 1
+    for f in lis.config namelist.input; do
+        cp --remove-destination "$RUNDIR/template/$f" "$f" || return 1
+    done
+    # Output and restart files of LIS and WRF are not needed afterwards: they go to the
+    # job's scratch directory, which is deleted at the end of the job. WRF otherwise
+    # writes them to the current directory (one file per rank with io_form 102). The
+    # logs (rsl.out.*, rsl.error.*, lislog.*) stay in runs/<subjob>.
+    local outdir="${BENCH_SCRATCH:?}/$isubjob"
+    mkdir -p "$outdir/lis" "$outdir/wrf" || return 1
+    sed -i -e "s|#LIS_OUTPUT_DIR#|$outdir/lis|" lis.config || return 1
+    sed -i -e "/^ *io_form_history /i\ history_outname                     = '$outdir/wrf/wrfout_d<domain>_<date>'" \
+        -e "/^ *io_form_restart /i\ rst_outname                         = '$outdir/wrf/wrfrst_d<domain>_<date>'" \
+        namelist.input || return 1
+}
+
+run_subjobs #JOB_NSUBJOBS# #SUBJOB_NTASKS_PER_NODE# setup_subjob -- wrf.exe

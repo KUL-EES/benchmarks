@@ -1,0 +1,7 @@
+# Test cases in this repository: case tag -> case directory. A case directory has a
+# case.yaml (the case's parameters, which extend the benchmark's schedulerset, and its
+# fileset casefiles) and a template/ directory with the case's input files and namelist
+# templates.
+include-path:
+  - path:
+      - {tag: aquaplanet, _: "cases/icon/aquaplanet"}

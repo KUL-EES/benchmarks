@@ -1,0 +1,109 @@
+#!/bin/bash -l
+#SBATCH --job-name=#SLURM_JOBNAME#
+#SBATCH --output=#SLURM_OUTLOGFILE#
+#SBATCH --error=#SLURM_ERRLOGFILE#
+#SLURM_TIME_CONFIG#
+#SLURM_ACCOUNT_CONFIG#
+#SLURM_CLUSTERS_CONFIG#
+#SLURM_PARTITION_CONFIG#
+#SLURM_NODES_CONFIG#
+#SLURM_NTASKS_PER_NODE_CONFIG#
+#SLURM_GPUS_PER_NODE_CONFIG#
+#SLURM_CPUS_PER_TASK_CONFIG#
+#SLURM_EXCLUSIVE_CONFIG#
+#SLURM_MAIL_USER_CONFIG#
+#SLURM_MAIL_TYPE_CONFIG#
+#SLURM_ADDITIONAL_CONFIG#
+#SBATCH --signal=B:USR1@60
+
+#ENV#
+
+# If the job is stopped early, flag it as failed, so that JUBE stops waiting for
+# the success file:
+#   USR1: sent by Slurm about 60 s before the time limit (--signal above)
+#   TERM: scancel, preemption, or the time limit itself
+# Bash runs a trap only between commands, which is why the measurement below is
+# started in the background and waited for.
+# Before the cleanup, the benchmark itself is stopped: it runs in its own process
+# group (setsid below), which gets TERM, and KILL after 20 s.
+on_stop_signal() {
+    echo "job ${SLURM_JOB_ID}: received SIG$1 ($2), marking the job as failed" >&2
+    #FLAG_FAILURE#
+    stop_benchmark
+    exit 1
+}
+stop_benchmark() {
+    [[ -n "${bench_pid:-}" ]] || return 0
+    kill -TERM -- -"$bench_pid" 2>/dev/null
+    ( sleep 20; kill -KILL -- -"$bench_pid" 2>/dev/null ) &
+    local guard=$!
+    wait "$bench_pid" 2>/dev/null
+    kill "$guard" 2>/dev/null
+}
+trap 'on_stop_signal USR1 "time limit reached"' USR1
+trap 'on_stop_signal TERM "cancelled, preempted or time limit"' TERM
+
+# CCD/NUMA alignment check (check_alloc.py; returns at once with --align=none).
+# 0: continue. 3: a replacement job was submitted; stop quietly.
+# Anything else (failure, or the script could not run): fail, so that JUBE does
+# not wait forever.
+python3 check_alloc.py #ALLOC_CHECK_ARGS#
+case $? in
+    0) ;;
+    3) exit 0 ;;
+    *) #FLAG_FAILURE#; exit 1 ;;
+esac
+
+# Scratch directory for benchmark output that is not needed afterwards (on GPFS,
+# in the workpackage). Benchmarks write to $BENCH_SCRATCH/<subjob>.
+export BENCH_SCRATCH="${SLURM_SUBMIT_DIR:?}/scratch"
+rm -rf -- "$BENCH_SCRATCH"
+mkdir -p "$BENCH_SCRATCH"
+
+# At the end of the job: record the job cgroup's memory peak and limit on every
+# node in job.mem (mem_peak.sh) and the size of the benchmark's output in
+# job.scratch (scratch_size.sh), then delete the scratch directory. Runs as the
+# EXIT trap on every early exit (failure, signal traps above), and explicitly
+# before the success flag at the end. Set after the allocation check, so attempts
+# that are resubmitted don't do any of this.
+rm -f job.mem job.scratch
+on_exit() {
+    env -u SLURM_CPUS_PER_TASK -u SRUN_CPUS_PER_TASK -u SLURM_TRES_PER_TASK srun --overlap --whole \
+        --nodes="$SLURM_JOB_NUM_NODES" --ntasks="$SLURM_JOB_NUM_NODES" --ntasks-per-node=1 \
+        --cpu-bind=none bash mem_peak.sh > job.mem
+    bash scratch_size.sh record "${BENCH_SCRATCH:?}" > job.scratch
+    rm -rf -- "${BENCH_SCRATCH:?}"
+}
+trap on_exit EXIT
+
+#PREPROCESS#
+
+JUBE_ERR_CODE=$?
+if [ $JUBE_ERR_CODE -ne 0 ]; then
+    #FLAG_FAILURE#
+    exit $JUBE_ERR_CODE
+fi
+
+setsid #MEASUREMENT# #STARTER# #ARGS_STARTER# #EXECUTABLE# #ARGS_EXECUTABLE# &
+bench_pid=$!
+wait $bench_pid
+
+JUBE_ERR_CODE=$?
+if [ $JUBE_ERR_CODE -ne 0 ]; then
+    #FLAG_FAILURE#
+    exit $JUBE_ERR_CODE
+fi
+
+#POSTPROCESS#
+
+JUBE_ERR_CODE=$?
+if [ $JUBE_ERR_CODE -ne 0 ]; then
+    #FLAG_FAILURE#
+    exit $JUBE_ERR_CODE
+fi
+
+# Finish the end-of-job work before flagging success: as soon as JUBE sees the
+# success file, it reads job.mem, job.scratch and the job's sacct data.
+trap - EXIT
+on_exit
+#FLAG_SUCCESS#

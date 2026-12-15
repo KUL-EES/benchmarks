@@ -1,0 +1,8 @@
+parameterset:
+  - name: platformsset
+    parameter:
+      - {name: platform, tag: "sofia", _: "sofia"}
+
+include-path:
+  - path:
+      - {tag: "sofia",    _: "platforms/sofia"}
