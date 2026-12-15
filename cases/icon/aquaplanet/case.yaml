@@ -3,7 +3,8 @@
 # cells, 60 levels). No land, no topography, analytic SST (Qobs) and initial state: the
 # only input is the grid file (public, from the ICON grid server; see README.md).
 # Time step 180 s, so 3 h = 60 steps.
-# NOT YET RUN: the job sizes, time step and rank-seconds below are first guesses.
+# First run on Sofia: zen5_vis, 8 ranks (6 compute), ICON 2026.04; the job sizes on the
+# other partitions are not yet tested.
 parameterset:
   - name: schedulerset
     init_with: benchmark.yaml
@@ -21,9 +22,9 @@ parameterset:
       - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+storage, _: "1,384,1,1"}
       - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+long, _: "1,384,1,1"}
       - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+nproma, _: "1,384,1,1"}
-      # Rank-seconds of time stepping per simulated hour, for the time limit: a guess, to be
-      # replaced by a measured value after the first runs
-      - {name: icon_rank_seconds_per_hour, _: "5000"}
+      # Rank-seconds of time stepping per simulated hour, for the time limit: about 1 200
+      # (zen5_vis, 6 compute ranks: 594 s for 3 h)
+      - {name: icon_rank_seconds_per_hour, _: "1200"}
       - {name: icon_start, _: "2000-01-01T00:00:00"}
       # 3 output_nml groups (1d global means, 2d, 3d on pressure levels)
       - {name: icon_output_streams, _: "3"}

@@ -16,7 +16,9 @@ reads with it. Download both into a directory of your choice and set `icon_grid_
 
 The radiation data (`ecrad_data`) come with the ICON installation.
 
-    jube run main.yaml -t sofia zen5_dense icon aquaplanet strong
+    ./run.sh -t sofia zen5_vis icon aquaplanet strong      # a first test: one 8-core job
+    ./run.sh -t sofia zen5_dense icon aquaplanet strong    # strong scaling
 
-Status: not yet run. The time step (180 s), job sizes and time-limit estimate are first
-guesses.
+Status: runs on Sofia (ICON 2026.04). On zen5_vis, 8 ranks (6 compute), 3 simulated hours
+take about 10 minutes: 45 s set-up, 594 s time stepping (about 1 200 rank-seconds per
+simulated hour). The job sizes on the other partitions are not yet tested.
