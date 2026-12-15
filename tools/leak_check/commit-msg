@@ -1,0 +1,8 @@
+#!/bin/bash
+# Leak check of the commit message (see pre-commit).
+super=$(git rev-parse --show-superproject-working-tree)
+pat=${super:+$super/leak_patterns.txt}
+[[ -n $pat && -r $pat ]] || { echo "leak check: no leak_patterns.txt in your repository, commit stopped" >&2; exit 1; }
+hits=$(grep -v '^#' "$1" | grep -n -i -E -f "$pat") || exit 0
+echo "leak check: commit message stopped (public repository):" >&2; echo "$hits" >&2
+exit 1

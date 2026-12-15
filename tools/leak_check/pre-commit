@@ -1,0 +1,16 @@
+#!/bin/bash
+# Leak check for commits to this public repository, when it is a submodule of your own
+# (private) repository: stops the commit if a file (as staged) or a file name matches a
+# pattern in <your repository>/leak_patterns.txt (case-insensitive extended regular
+# expressions, one per line), or if a staged file is not text.
+# Installed by tools/install_leak_check.sh; skip once with git commit --no-verify.
+super=$(git rev-parse --show-superproject-working-tree)
+pat=${super:+$super/leak_patterns.txt}
+[[ -n $pat && -r $pat ]] || { echo "leak check: no leak_patterns.txt in your repository, commit stopped" >&2; exit 1; }
+hits=$( (git grep --cached -I -n -i -E -f "$pat"; git ls-files --cached | grep -i -E -f "$pat") || true)
+binary=$(git diff --cached --numstat --diff-filter=ACMR | awk '$1 == "-" {print $3}')
+[[ -z $hits && -z $binary ]] && exit 0
+echo "leak check: commit stopped (public repository)" >&2
+[[ -z $hits ]] || { echo "private content:" >&2; echo "$hits" >&2; }
+[[ -z $binary ]] || { echo "not text files:" >&2; echo "$binary" >&2; }
+exit 1

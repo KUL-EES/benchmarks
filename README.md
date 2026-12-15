@@ -5,40 +5,132 @@ models CCLM, ICON, LIS and NU-WRF on VSC clusters, run with
 [JUBE](https://apps.fz-juelich.de/jsc/jube/docu/index.html) on Slurm.
 
 This repository has one test case, an idealised ICON aquaplanet
-(`cases/icon/aquaplanet`); for the other models, bring your own cases (see
-[Setup](#setup)).
+(`cases/icon/aquaplanet`); for the other models, bring your own cases.
 
 ## Setup
 
-1. **Your Slurm accounts:** fill in `platform_account` per partition in `local.yaml`.
-2. **Your own model builds** (LIS, NU-WRF, CCLM; ICON is installed centrally): their
-   module directory and module name, also in `local.yaml`.
-3. **Your own test cases:** a case is a directory with a `case.yaml` (the case's
-   parameters, e.g. start date, input data directory, job sizes, which extend the
-   benchmark's) and a `template/` directory (input files, namelist templates); see
-   `cases/icon/aquaplanet`. List them in `local_cases.yaml` (tag -> directory).
-4. **The aquaplanet case** needs the ICON grid file: see `cases/icon/aquaplanet/README.md`.
+What is yours stays out of this repository: your Slurm accounts and model builds
+(`local.yaml`), your test cases (`local_cases.yaml` and the case directories) and your
+results (`runs/`). This repository has empty templates of both files.
 
-To keep `local.yaml` and `local_cases.yaml` out of the way of updates of this repository,
-you can keep your own copies in a directory of your own and put it on JUBE's include
-path, where they are found first: `export JUBE_INCLUDE_PATH=/path/to/my-settings`.
+### Recommended: your own repository, with this one as a submodule
+
+Your own (e.g. private) git repository holds your settings, cases, notes and results;
+this repository sits in it as the submodule `framework/`. `run.sh` finds your
+repository, uses your `local.yaml` and `local_cases.yaml` instead of the templates, and
+writes the results to your `runs/`. You get updates with `git pull` in `framework/`,
+and you can contribute changes to this repository from there.
+
+```
+my-benchmarks/                 your repository
+  framework/                   this repository (git submodule)
+  local.yaml                   your accounts and modules
+  local_cases.yaml             your cases: tag -> ../my_cases/<benchmark>/<case>
+  my_cases/<benchmark>/<case>/ case.yaml + template/ (as cases/icon/aquaplanet)
+  run.sh -> framework/run.sh
+  leak_patterns.txt            (optional) what must never reach this repository
+  runs/                        results (not in git)
+```
+
+1. **Create your repository** (e.g. an empty private project on your GitLab) and clone it:
+
+   ```bash
+   git clone <your repository URL> my-benchmarks && cd my-benchmarks
+   ```
+
+2. **Add this repository as a submodule,** a link to the shell script, and ignore the
+   results:
+
+   ```bash
+   git submodule add https://github.com/KUL-EES/benchmarks.git framework
+   ln -s framework/run.sh run.sh
+   printf 'runs/\njube-*.log\n__pycache__/\n' > .gitignore
+   ```
+
+3. **Your settings:** copy the template and fill in your Slurm account per partition
+   and, if you run LIS, NU-WRF or CCLM, the module directory and name of your own build
+   (ICON is installed centrally):
+
+   ```bash
+   cp framework/local.yaml local.yaml      # then edit it
+   ```
+
+4. **Your cases** (optional): a case is a directory with a `case.yaml` (the case's
+   parameters, e.g. start date, input data directory, job sizes; they extend the
+   benchmark's) and a `template/` directory (input files, namelist templates); see
+   `framework/cases/icon/aquaplanet`. List them, with a tag each, in your
+   `local_cases.yaml`; paths are relative to `framework/main.yaml`:
+
+   ```bash
+   cp framework/local_cases.yaml local_cases.yaml
+   ```
+   ```yaml
+   include-path:
+     - path:
+         - {tag: icon+mycase, _: "../my_cases/icon/mycase"}
+   ```
+
+5. **The aquaplanet case** needs the ICON grid file, in a directory you set as
+   `icon_grid_dir` in `local.yaml`: see `framework/cases/icon/aquaplanet/README.md`.
+
+6. **Commit** (`git add -A && git commit`); after a fresh clone of your repository,
+   `git submodule update --init` fetches `framework/`.
+
+7. **Optional, if you will contribute to this repository:** list in `leak_patterns.txt`
+   (in your repository) what must never get into it, one case-insensitive extended
+   regular expression per line (your user name, project, paths, case names), and
+   install the leak check, which then stops any commit in `framework/` whose files, file
+   names or message match:
+
+   ```bash
+   framework/tools/install_leak_check.sh
+   ```
+
+**Updates of this repository:**
+
+```bash
+cd framework && git switch main && git pull
+cd .. && git add framework && git commit -m "framework: update"
+```
+
+**Changing this repository** (push access, or a fork and a pull request):
+
+```bash
+cd framework && git switch main          # the submodule is usually on a detached commit
+# edit, test (bash tests/run.sh), commit, push
+cd .. && git add framework && git commit -m "framework: <change>"
+```
+
+The commit in your repository records which version of the framework your runs used.
+
+### Quick: a clone of this repository only
+
+To try it out: clone this repository, fill in `local.yaml` (and `local_cases.yaml`) in
+the clone itself, and run `./run.sh` there; the results go to `runs/` in the clone.
+Your changes to the two files then get in the way of `git pull`.
 
 ## Running a benchmark
 
+From your repository (or the clone):
+
 ```bash
 module load JUBE/2.7.1-GCCcore-14.2.0
-jube run main.yaml -t <platform> <partition> <benchmark> <case> <strong|weak|storage|long|nproma>
-#   e.g. jube run main.yaml -t sofia zen5_dense icon aquaplanet strong
+./run.sh -t <platform> <partition> <benchmark> <case> <strong|weak|storage|long|nproma>
+#   e.g. ./run.sh -t sofia zen5_dense icon aquaplanet strong
 #   storage: one job size per case, with restart files written, to measure the output
 #   and restart size (result columns "Output per subjob", "Restart per subjob")
 #   long (CCLM): one run of 24 simulated hours, to compare with the 1-hour runs
 #   long (ICON): one run of 48 simulated hours, to compare with the 3-hour runs
 #   nproma (ICON): one full dense node with nproma 8, 16, 32 and 48
 #   <case>: a test case of the benchmark, listed in cases.yaml (in this repository) or
-#   local_cases.yaml (your own cases): ... icon aquaplanet strong
-jube continue runs --id <N>    # check the jobs; collects their statistics when they're done
-jube result runs --id <N>      # result table
+#   your local_cases.yaml: ... icon aquaplanet strong
+./run.sh continue --id <N>     # check the jobs; collects their statistics when they're done
+./run.sh result --id <N>       # result table
 ```
+
+`run.sh` runs `jube` in the framework directory (JUBE resolves the framework's paths
+relative to where it starts), with your repository first on `JUBE_INCLUDE_PATH` and
+`-o <your repository>/runs`.
 
 Each run gets a directory `runs/<N>/` (not in git) with one workpackage per job
 configuration. To look at results in a browser, see [Viewing results](#viewing-results).
@@ -78,7 +170,10 @@ cases/<benchmark>/<case>/  a test case: case.yaml (the case's parameters, e.g. s
   icon/aquaplanet/           ICON idealised aquaplanet (NWP physics, R02B06)
 viewer/                      live web viewer for the results (see below)
 tests/                       tests (bash tests/run.sh)
-runs/                        JUBE output (ignored by git)
+run.sh                       runs JUBE with your settings and cases (see Setup)
+tools/leak_check/            leak check for commits to this repository (git hooks);
+tools/install_leak_check.sh    installs it (see Setup, step 7)
+runs/                        JUBE output, in a clone of this repository only (ignored by git)
 ```
 
 ### Resources per benchmark
@@ -136,9 +231,11 @@ rows are then numbered `run:wp`. The server runs on a login node; it only listen
 on localhost and needs an access token.
 
 ```bash
-# on a sofia login node, in this directory
+# on a sofia login node, in your repository
 module load JUBE/2.7.1-GCCcore-14.2.0
-python3 viewer/serve.py            # --port <n> to choose another port (default 8050)
+python3 framework/viewer/serve.py --runs runs   # from your repository; in a clone of
+                                                #   this one only: python3 viewer/serve.py
+# --port <n> to choose another port (default 8050)
 ```
 
 It prints two steps for your laptop:
