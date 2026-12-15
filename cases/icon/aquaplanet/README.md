@@ -21,4 +21,5 @@ The radiation data (`ecrad_data`) come with the ICON installation.
 
 Status: runs on Sofia (ICON 2026.04). On zen5_vis, 8 ranks (6 compute), 3 simulated hours
 take about 10 minutes: 45 s set-up, 594 s time stepping (about 1 200 rank-seconds per
-simulated hour). The job sizes on the other partitions are not yet tested.
+simulated hour). The benchmark runs 12 simulated hours (on zen5_vis about 40 minutes),
+strong scaling up to one node. The job sizes on the other partitions are not yet tested.
