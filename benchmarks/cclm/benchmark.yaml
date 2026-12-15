@@ -2,24 +2,10 @@ parameterset:
   - name: schedulerset
     init_with: scheduler.yaml
     parameter:
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+strong, _: "1,4,1,1;1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1;1,384,1,1;2,384,1,1;4,384,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+weak, _: "1,16,1,1;1,16,1,3;1,16,1,12;1,16,1,24"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+strong, _: "1,4,1,1;1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1;2,192,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+weak, _: "1,8,1,1;1,8,1,3;1,8,1,12;1,8,1,24"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+strong, _: "1,4,1,1;1,8,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+weak, _: "1,4,1,1;1,4,1,2"}
-      # storage: one run of one NUMA domain, to measure the output and restart size
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+storage, _: "1,48,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+storage, _: "1,24,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+storage, _: "1,8,1,1"}
-      # long: one run of one NUMA domain over 24 simulated hours, to check that the cost per
-      # hour of the 1-hour runs holds for a long run (about 2.8 h on either partition)
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+long, _: "1,48,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+long, _: "1,24,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+long, _: "1,8,1,1"}
-      - {name: slurm_time, _: "00:30:00"}
-      - {name: slurm_time, tag: long, _: "04:00:00"}
-
+      # From the case (case.yaml, which extends this parameterset): job sizes
+      # (slurm_resources) and time limit (slurm_time); the simulated period (cclm_ydate_ini,
+      # cclm_hstart, cclm_hstop); the template's restart hours (cclm_nhour_restart); the
+      # input (cclm_input_dir).
       - {name: job_preprocess, _: ""}
       - {name: job_starter, _: "bash"}
       - {name: job_executable, separator: ;, _: "cclm.run.sh"}
@@ -41,16 +27,10 @@ parameterset:
       # most square decomposition of the compute ranks (CCLM needs nprocx*nprocy = compute ranks)
       - {name: cclm_nprocx, mode: python, type: int, _: "max(x for x in range(1, ${cclm_compute_ranks}+1) if ${cclm_compute_ranks} % x == 0 and x*x <= ${cclm_compute_ranks})"}
       - {name: cclm_nprocy, mode: python, type: int, _: "${cclm_compute_ranks} // ${cclm_nprocx}"}
-      - {name: cclm_hstart, _: "0"}
-      - {name: cclm_hstop, _: "1"}
-      - {name: cclm_hstop, tag: storage, _: "2"}
-      # boundary data (hourly, from 2000-01-01 00:00) cover up to 2000-01-09 23:00
-      - {name: cclm_hstop, tag: long, _: "24"}
-      # restart files: hours start,stop,increment (as in INPUT_IO). The template's
-      # 0,8784,200 writes none in a 1-hour run; storage writes one at the end.
-      - {name: cclm_nhour_restart, separator: ;, _: "0,8784,200"}
-      - {name: cclm_nhour_restart, separator: ;, tag: storage, _: "${cclm_hstop},${cclm_hstop},1"}
-      # cclm_ydate_ini: start date, set by the case
+      # Restart files of the run, hours start,stop,increment (as in INPUT_IO): the
+      # template's (from the case); storage writes one at the end
+      - {name: cclm_nhour_restart_run, separator: ;, _: "${cclm_nhour_restart}"}
+      - {name: cclm_nhour_restart_run, separator: ;, tag: storage, _: "${cclm_hstop},${cclm_hstop},1"}
       # end date = start date + hstop hours (CCLM needs both to agree)
       - {name: cclm_ydate_end, mode: python, _: "(__import__('datetime').datetime.strptime('${cclm_ydate_ini}', '%Y%m%d%H%M%S') + __import__('datetime').timedelta(hours=float('${cclm_hstop}'))).strftime('%Y%m%d%H%M%S')"}
       # CCLM's module (cclm_module_path, cclm_module): platform.yaml, set in local.yaml.
@@ -80,7 +60,7 @@ substituteset:
       - {source: "#CCLM_HSTOP#", dest: "${cclm_hstop}"}
       - {source: "#CCLM_YDATE_INI#", dest: "${cclm_ydate_ini}"}
       - {source: "#CCLM_YDATE_END#", dest: "${cclm_ydate_end}"}
-      - {source: "#CCLM_NHOUR_RESTART#", dest: "${cclm_nhour_restart}"}
+      - {source: "#CCLM_NHOUR_RESTART#", dest: "${cclm_nhour_restart_run}"}
       - {source: "#CCLM_YDIRINI#", dest: "${cclm_ydirini}"}
       - {source: "#CCLM_YDIRBD#", dest: "${cclm_ydirbd}"}
 

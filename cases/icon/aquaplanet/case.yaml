@@ -8,6 +8,13 @@ parameterset:
   - name: schedulerset
     init_with: benchmark.yaml
     parameter:
+      # Simulated hours (3 h = 60 steps of 180 s)
+      - {name: icon_hours, _: "3"}
+      - {name: icon_hours, tag: long, _: "48"}
+      # storage: 27 h, so that the difference to the 3-hour runs on the same job size is
+      # exactly one simulated day of output (hourly 1d and 2d, 3-hourly 3d output); the
+      # output at t=0 is in both
+      - {name: icon_hours, tag: storage, _: "27"}
       - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+strong, _: "1,48,1,1;1,96,1,1;1,192,1,1;1,384,1,1;2,384,1,1;4,384,1,1"}
       - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+strong, _: "1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1;2,192,1,1"}
       - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+strong, _: "1,8,1,1"}

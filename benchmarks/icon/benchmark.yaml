@@ -2,10 +2,11 @@ parameterset:
   - name: schedulerset
     init_with: scheduler.yaml
     parameter:
-      # Job sizes (slurm_resources), the time stepping cost (icon_rank_seconds_per_hour),
-      # the start date (icon_start), the input data (icon_data_dir), the number of output
-      # streams (icon_output_streams) and whether the case reads lateral boundary data
-      # (icon_latbc) come from the case: its case.yaml extends this parameterset.
+      # From the case (case.yaml, which extends this parameterset): job sizes
+      # (slurm_resources); the time stepping cost (icon_rank_seconds_per_hour); the
+      # simulated period (icon_start, icon_hours); the input data (icon_data_dir); the
+      # number of output streams (icon_output_streams) and whether the case reads lateral
+      # boundary data (icon_latbc).
       # Time limit from the job size: 1.5 times the case's rank-seconds per simulated hour,
       # assumed to scale perfectly, plus 10 min for start-up and output
       - {name: slurm_time, mode: python, _: "'%02d:%02d:00' % divmod(-(-(int(1.5 * ${icon_rank_seconds_per_hour} * int('${icon_hours}') / (${subjob_ntasks} - ${io_helper_ranks})) + 600) // 60), 60)"}
@@ -15,13 +16,6 @@ parameterset:
       - {name: job_executable, separator: ;, _: "icon.run.sh"}
       - {name: job_postprocess, _: ""}
 
-      # Simulated hours from the case's start (icon_start, set by the case)
-      - {name: icon_hours, _: "3"}
-      - {name: icon_hours, tag: long, _: "48"}
-      # storage: 27 h, so that the difference to the 3-hour runs on the same job size is
-      # exactly one simulated day of output (24 hourly, 8 three-hourly and 1 daily write);
-      # the output at t=0 and the constant fields are in both
-      - {name: icon_hours, tag: storage, _: "27"}
       - {name: icon_end, mode: python, _: "(__import__('datetime').datetime.strptime('${icon_start}', '%Y-%m-%dT%H:%M:%S') + __import__('datetime').timedelta(hours=int('${icon_hours}'))).strftime('%Y-%m-%dT%H:%M:%SZ')"}
       # Restart files: only with the storage tag, one set at the end of the run
       - {name: icon_restart_write_last, _: ".FALSE."}

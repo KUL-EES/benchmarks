@@ -2,17 +2,10 @@ parameterset:
   - name: schedulerset
     init_with: scheduler.yaml
     parameter:
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+strong, _: "1,4,1,1;1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1;1,384,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+weak, _: "1,48,1,1;1,48,1,2;1,48,1,4;1,48,1,8"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+strong, _: "1,4,1,1;1,8,1,1;1,16,1,1;1,24,1,1;1,48,1,1;1,96,1,1;1,192,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+weak, _: "1,48,1,1;1,48,1,2;1,48,1,4"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+strong, _: "1,4,1,1;1,8,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+weak, _: "1,4,1,1;1,4,1,2"}
-      # storage: one run of one NUMA domain, to measure the output and restart size
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_dense+storage, _: "1,48,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_himem+storage, _: "1,24,1,1"}
-      - {name: slurm_resources, separator: ;, tag: sofia+zen5_vis+storage, _: "1,8,1,1"}
-      - {name: slurm_time, _: "00:30:00"}
+      # From the case (case.yaml, which extends this parameterset): job sizes
+      # (slurm_resources) and time limit (slurm_time); the simulated period (lis_start,
+      # lis_days); the template's restart interval (lis_restart_interval); the parameters
+      # and forcing (lis_param_dir) and the MERRA-2 forcing directory in them (lis_merra2_dir).
       # Whole nodes: no other jobs on the node, as LIS's forcing reads from GPFS are sensitive
       # to what else runs there (the node's file system client is shared, unlike its cores
       # and memory bandwidth, which the rounding to whole NUMA domains already protects)
@@ -24,14 +17,10 @@ parameterset:
       - {name: job_postprocess, _: ""}
 
       - {name: lis_output_data_format, _: "netcdf"} # distributed binary
-      # Simulated period: from lis_start (set by the case), lis_days days (whole days: output
-      # is daily, and the MERRA2 forcing in LS_PARAMETERS comes in daily files and must cover
-      # the period)
-      - {name: lis_days, _: "30"}
-      # Land surface model restart interval. The template's 1mo writes none in the 30 days
-      # from 1 August (the first would be at 1 September); storage writes one per day.
-      - {name: lis_restart_interval, _: "1mo"}
-      - {name: lis_restart_interval, tag: storage, _: "1da"}
+      # Restart interval of the run: the template's (lis_restart_interval, from the case);
+      # storage writes one restart per day
+      - {name: lis_restart_interval_run, _: "${lis_restart_interval}"}
+      - {name: lis_restart_interval_run, tag: storage, _: "1da"}
       - {name: lis_end, mode: python, _: "(__import__('datetime').datetime.strptime('${lis_start}', '%Y-%m-%d %H:%M') + __import__('datetime').timedelta(days=float('${lis_days}'))).strftime('%Y-%m-%d %H:%M')"}
       - {name: lis_start_year, mode: python, _: "'${lis_start}'[0:4]"}
       - {name: lis_start_month, mode: python, _: "'${lis_start}'[5:7]"}
@@ -54,10 +43,6 @@ parameterset:
       # the helper here is LIS's forcing reader process (one rank)
       - {name: io_helper_ranks, mode: python, type: int, _: "1 if '${io_helpers}' == 'yes' else 0"}
       - {name: lis_forcing_reader, mode: python, _: "'.true.' if '${io_helpers}' == 'yes' else '.false.'"}
-      # MERRA-2 forcing: the original files, or (tag rechunked) the same files with each
-      # day of a variable in one chunk (tools/lis/rechunk_merra2.py)
-      - {name: lis_merra2_dir, _: "./LS_PARAMETERS/MERRA2_land_forcing"}
-      - {name: lis_merra2_dir, tag: rechunked, _: "./LS_PARAMETERS/MERRA2_land_forcing_rechunked"}
       # Cost map for the decomposition (LIS build 409+): one per partition in the
       # template (see lis.config.in); a missing file only gives a warning
       - {name: lis_costmap, _: "costmap_${partition}.nc"}
@@ -88,7 +73,7 @@ substituteset:
       - {source: "#LIS_END_DAY#", dest: "${lis_end_day}"}
       - {source: "#LIS_END_HOUR#", dest: "${lis_end_hour}"}
       - {source: "#LIS_END_MINUTE#", dest: "${lis_end_minute}"}
-      - {source: "#LIS_RESTART_INTERVAL#", dest: "${lis_restart_interval}"}
+      - {source: "#LIS_RESTART_INTERVAL#", dest: "${lis_restart_interval_run}"}
       - {source: "#LIS_FORCING_READER#", dest: "${lis_forcing_reader}"}
       - {source: "#LIS_COSTMAP#", dest: "${lis_costmap}"}
       - {source: "#LIS_MERRA2_DIR#", dest: "${lis_merra2_dir}"}

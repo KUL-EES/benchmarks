@@ -55,9 +55,9 @@ my-benchmarks/                 your repository
    cp framework/local.yaml local.yaml      # then edit it
    ```
 
-4. **Your cases** (optional): a case is a directory with a `case.yaml` (the case's
-   parameters, e.g. start date, input data directory, job sizes; they extend the
-   benchmark's) and a `template/` directory (input files, namelist templates); see
+4. **Your cases** (optional): a case is a directory with a `case.yaml` (everything
+   about this case: job sizes, simulated period, input data; see "Benchmark or case"
+   below) and a `template/` directory (input files, namelist templates); see
    `framework/cases/icon/aquaplanet`. List them, with a tag each, in your
    `local_cases.yaml`; paths are relative to `framework/main.yaml`:
 
@@ -159,14 +159,14 @@ schedulers/
     scratch_size.sh          size of the output in the scratch directory, per kind of file
 benchmarks/
   benchmarks.yaml            available benchmarks (tags: cclm, icon, lis, nu-wrf)
-  cclm/ icon/ lis/ nu-wrf/   per benchmark: benchmark.yaml (resources per tag, parameters,
-                             patterns, result columns), run script
+  cclm/ icon/ lis/ nu-wrf/   per benchmark: benchmark.yaml (how the model is run, for
+                             every case), run script
 cases.yaml                 test cases in this repository: case tag -> case directory
 local_cases.yaml           your own test cases: case tag -> case directory
 local.yaml                 your own settings: Slurm accounts, modules of your own builds
-cases/<benchmark>/<case>/  a test case: case.yaml (the case's parameters, e.g. start date,
-                             input data directory, job sizes; they extend the benchmark's
-                             schedulerset) and template/ (input files and namelist templates)
+cases/<benchmark>/<case>/  a test case: case.yaml (what is run: job sizes, simulated
+                             period, input data; extends the benchmark's schedulerset) and
+                             template/ (input files and namelist templates)
   icon/aquaplanet/           ICON idealised aquaplanet (NWP physics, R02B06)
 viewer/                      live web viewer for the results (see below)
 tests/                       tests (bash tests/run.sh)
@@ -176,16 +176,41 @@ tools/install_leak_check.sh    installs it (see Setup, step 7)
 runs/                        JUBE output, in a clone of this repository only (ignored by git)
 ```
 
-### Resources per benchmark
+### Benchmark or case
 
-Each `benchmark.yaml` lists the job configurations per `platform+partition+strong|weak`
+- **`benchmark.yaml`: how the model is run**, the same for every case: the run script,
+  the I/O helper ranks, what each study tag (`storage`, `long`, `helpers`, ...) changes,
+  values derived from the case's (end date, decomposition), patterns and result columns.
+- **`case.yaml`: what is run**, everything that belongs to this case: job sizes and time
+  limit, the simulated period, the template's own restart interval, the input data.
+
+A case value never hides in a `benchmark.yaml`: the `benchmark.yaml` only names, in the
+comment at its top, the values it expects from the case. Where a study tag changes a case
+value, the benchmark keeps the rule in a parameter of its own (e.g. `storage` writes one
+restart at the end: `lis_restart_interval_run` from the case's `lis_restart_interval`).
+
+What a case sets, per benchmark:
+
+| Benchmark | Settings in `case.yaml` |
+|---|---|
+| `icon` | `slurm_resources`, `icon_rank_seconds_per_hour` (the time limit is derived from it), `icon_start`, `icon_hours`, `icon_data_dir`, `icon_output_streams`, `icon_latbc` |
+| `lis` | `slurm_resources`, `slurm_time`, `lis_start`, `lis_days`, `lis_restart_interval`, `lis_param_dir`, `lis_merra2_dir` |
+| `nu-wrf` | `slurm_resources`, `slurm_time`, `nuwrf_start`, `nuwrf_minutes`, `nuwrf_restart_minutes`, `nuwrf_lis_restart_interval`, `nuwrf_param_dir` |
+| `cclm` | `slurm_resources`, `slurm_time`, `cclm_ydate_ini`, `cclm_hstart`, `cclm_hstop`, `cclm_nhour_restart`, `cclm_input_dir` |
+
+A value can depend on tags (e.g. `icon_hours` with `long` or `storage`): then all its
+variants go in `case.yaml`, none in the `benchmark.yaml`.
+
+### Job sizes
+
+Each `case.yaml` lists the job configurations per `platform+partition+strong|weak`
 tag as `slurm_resources`: `;`-separated entries `nodes,tasks,cpus_or_gpus,subjobs`.
 `tasks` is the number of MPI tasks per node of one subjob; the third field is CPUs per
 task, or GPUs per node on GPU partitions. Weak scaling runs several identical subjobs
 side by side in one job (e.g. `1,16,1,24` = 24 subjobs of 16 tasks on one node).
 `scheduler.yaml` turns these entries into the Slurm settings; the account and the
 alignment check come from the platform (the account: from `local.yaml`), and a benchmark
-or case can override them. A case's `case.yaml` can set its own `slurm_resources`.
+or case can override them.
 
 ## What a job does
 
